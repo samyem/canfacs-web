@@ -72,14 +72,14 @@
 	<header class="sticky top-0 z-50 glass-panel border-b border-slate-800/80">
 		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
 			<!-- Logo -->
-			<a href="/" class="flex items-center gap-3 group">
+			<a href="/" class="flex items-center gap-2 sm:gap-3 group">
 				<img
 					src="/canfacs-logo.png"
 					alt="CANFACS Logo"
-					class="w-12 h-12 rounded-full object-cover shadow-lg shadow-blue-900/30 group-hover:scale-105 transition-transform duration-300 bg-white p-0.5"
+					class="w-10 h-10 sm:w-12 sm:h-12 rounded-full object-cover shadow-lg shadow-blue-900/30 group-hover:scale-105 transition-transform duration-300 bg-white p-0.5"
 				/>
 				<div>
-					<span class="font-extrabold text-xl tracking-tight text-white group-hover:text-red-400 transition-colors">CANFACS</span>
+					<span class="font-extrabold text-lg sm:text-xl tracking-tight text-white group-hover:text-red-400 transition-colors">CANFACS</span>
 					<span class="hidden md:block text-[10px] uppercase font-semibold text-slate-400 tracking-wider">Canada-Nepal Friendship & Cultural Society</span>
 				</div>
 			</a>
@@ -145,20 +145,31 @@
 				{/if}
 			</nav>
 
-			<!-- Mobile Menu Button -->
-			<button
-				aria-label="Toggle Navigation Menu"
-				onclick={() => (isMobileMenuOpen = !isMobileMenuOpen)}
-				class="lg:hidden p-2 rounded-lg bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 focus:outline-none"
-			>
-				<svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-					{#if isMobileMenuOpen}
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-					{:else}
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-					{/if}
-				</svg>
-			</button>
+			<!-- Mobile Right Controls -->
+			<div class="flex lg:hidden items-center gap-2">
+				{#if !data.user}
+					<a
+						href="/join-canfacs"
+						class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-lg shadow-red-600/30 whitespace-nowrap transition-all active:scale-95"
+					>
+						Join CANFACS
+					</a>
+				{/if}
+				<!-- Mobile Menu Button -->
+				<button
+					aria-label="Toggle Navigation Menu"
+					onclick={() => (isMobileMenuOpen = !isMobileMenuOpen)}
+					class="p-2 rounded-lg bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 focus:outline-none"
+				>
+					<svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+						{#if isMobileMenuOpen}
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+						{:else}
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+						{/if}
+					</svg>
+				</button>
+			</div>
 		</div>
 
 		<!-- Mobile Navigation Drawer -->

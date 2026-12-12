@@ -100,6 +100,8 @@ export interface ProcessPaymentParams {
 	donorName: string;
 	email?: string;
 	message?: string;
+	note?: string;
+	referenceId?: string;
 	idempotencyKey?: string;
 }
 
@@ -133,7 +135,7 @@ export async function processSquarePayment(params: ProcessPaymentParams): Promis
 
 	const idempotencyKey = params.idempotencyKey || `don_${crypto.randomUUID()}`;
 
-	const requestBody = {
+	const requestBody: Record<string, unknown> = {
 		source_id: params.sourceId,
 		idempotency_key: idempotencyKey,
 		amount_money: {
@@ -142,8 +144,15 @@ export async function processSquarePayment(params: ProcessPaymentParams): Promis
 		},
 		location_id: locationId,
 		buyer_email_address: params.email || undefined,
-		note: `Nepal Flood Relief: ${params.donorName}${params.message ? ' - ' + params.message : ''}`.slice(0, 500)
+		note: (
+			params.note ||
+			`Nepal Flood Relief: ${params.donorName}${params.message ? ' - ' + params.message : ''}`
+		).slice(0, 500)
 	};
+
+	if (params.referenceId) {
+		requestBody.reference_id = params.referenceId.slice(0, 40);
+	}
 
 	const response = await fetch(`${config.baseUrl}/v2/payments`, {
 		method: 'POST',

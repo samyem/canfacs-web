@@ -34,7 +34,16 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			const amountCAD = amountInCents / 100;
 			const buyerEmail = payment.buyer_email_address || payment.billing_address?.email || '';
 			const note = payment.note || '';
+			const referenceId = payment.reference_id || '';
 			const receiptUrl = payment.receipt_url || '';
+
+			if (
+				note.startsWith('CANFACS Annual Membership') ||
+				referenceId.startsWith('membership')
+			) {
+				console.log('[Square Webhook] Membership payment event received:', paymentId, status);
+				return json({ success: true, received: true, category: 'membership' });
+			}
 
 			if (status === 'COMPLETED' && amountCAD > 0) {
 				const db = getDb(platform);

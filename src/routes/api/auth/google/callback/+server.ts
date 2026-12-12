@@ -68,6 +68,15 @@ export const GET: RequestHandler = async ({ url, cookies, platform }) => {
 	const avatarUrl = googleUser.picture || null;
 
 	if (!member) {
+		if (!isAdmin) {
+			const params = new URLSearchParams({
+				notice: 'membership_required',
+				email,
+				name: googleUser.name || ''
+			});
+			throw redirect(303, `/join-canfacs?${params.toString()}`);
+		}
+
 		member = await createMember(db, {
 			email,
 			full_name: googleUser.name || 'Member',
@@ -78,7 +87,7 @@ export const GET: RequestHandler = async ({ url, cookies, platform }) => {
 			bio: 'Joined via Google Sign-In'
 		});
 
-		// Auto-approve verified Google accounts & save Google profile avatar
+		// Auto-approve verified admin Google accounts & save Google profile avatar
 		await updateMemberStatus(db, member.id, 'approved');
 		member.status = 'approved';
 
@@ -88,14 +97,12 @@ export const GET: RequestHandler = async ({ url, cookies, platform }) => {
 			member.avatar_url = avatarUrl;
 		}
 
-		if (isAdmin) {
-			member.role = 'admin';
-			if (db) {
-				try {
-					await db.prepare("UPDATE members SET role = 'admin' WHERE id = ?").bind(member.id).run();
-				} catch (err) {
-					console.warn('Could not set admin role:', err);
-				}
+		member.role = 'admin';
+		if (db) {
+			try {
+				await db.prepare("UPDATE members SET role = 'admin' WHERE id = ?").bind(member.id).run();
+			} catch (err) {
+				console.warn('Could not set admin role:', err);
 			}
 		}
 	} else {

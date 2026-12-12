@@ -637,6 +637,16 @@
 											{member.role || 'Member'}
 										</span>
 									{/if}
+
+									{#if member.membership_fee_status === 'paid'}
+										<span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+											💳 Paid $10/yr
+										</span>
+									{:else if member.membership_fee_status === 'waived_vip'}
+										<span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30">
+											⭐ VIP Honor Code
+										</span>
+									{/if}
 								</div>
 							</div>
 
@@ -674,6 +684,29 @@
 									<p class="text-[11px] text-slate-400">
 										{#if member.facebook_id}<span class="mr-2">FB: {member.facebook_id}</span>{/if}
 										{#if member.instagram_id}<span>IG: {member.instagram_id}</span>{/if}
+									</p>
+								{/if}
+								{#if member.membership_fee_status === 'paid' || member.membership_fee_status === 'waived_vip'}
+									<p class="text-[11px] text-slate-300 flex flex-wrap items-center gap-2">
+										<strong class="text-emerald-400 font-medium">Membership:</strong>
+										<span>
+											{member.membership_fee_status === 'waived_vip'
+												? 'VIP (Honor Code)'
+												: '$10 CAD Paid'}
+										</span>
+										{#if member.membership_expires_at}
+											<span class="text-slate-400">• Expires {member.membership_expires_at.slice(0, 10)}</span>
+										{/if}
+										{#if member.square_receipt_url}
+											<a
+												href={member.square_receipt_url}
+												target="_blank"
+												rel="noopener noreferrer"
+												class="text-sky-400 hover:underline font-semibold"
+											>
+												Receipt →
+											</a>
+										{/if}
 									</p>
 								{/if}
 								<div class="pt-1 flex items-center justify-between text-[10px] text-slate-500 border-t border-slate-800/60 mt-1.5">

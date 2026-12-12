@@ -568,6 +568,11 @@ export interface NewMemberApplicantData {
 	province?: string | null;
 	country?: string | null;
 	bio?: string | null;
+	membership_type?: 'regular' | 'vip' | string;
+	membership_fee_status?: 'unpaid' | 'paid' | 'waived_vip' | string;
+	square_payment_id?: string | null;
+	square_receipt_url?: string | null;
+	membership_expires_at?: string | null;
 	created_at?: string;
 }
 
@@ -623,6 +628,14 @@ export function buildNewMemberAdminNotificationEmail(data: NewMemberAdminNotific
 	const safeDateFormatted = escapeHtml(dateFormatted);
 	const safeReviewUrl = escapeHtml(reviewUrl);
 	const cleanSubjectName = sanitizeHeader(data.applicant.full_name);
+
+	const membershipFeeLabel =
+		data.applicant.membership_fee_status === 'waived_vip'
+			? 'VIP Member — Fee Waived (Honor Code)'
+			: data.applicant.membership_fee_status === 'paid'
+				? `$10.00 CAD Paid via Square${data.applicant.square_payment_id ? ` (Ref: ${data.applicant.square_payment_id})` : ''}`
+				: '';
+	const safeMembershipFeeLabel = escapeHtml(membershipFeeLabel);
 
 	const html = `
 <!DOCTYPE html>
@@ -686,6 +699,11 @@ export function buildNewMemberAdminNotificationEmail(data: NewMemberAdminNotific
         ${
 					data.applicant.bio
 						? `<tr><td class="label">Biodata / Notes</td><td class="value" style="font-style: italic; color: #cbd5e1;">"${safeBio}"</td></tr>`
+						: ''
+				}
+        ${
+					safeMembershipFeeLabel
+						? `<tr><td class="label">Membership Fee</td><td class="value" style="color: #34d399;">${safeMembershipFeeLabel}</td></tr>`
 						: ''
 				}
         <tr>
@@ -816,6 +834,14 @@ export function buildPendingMemberConfirmationEmail(data: PendingMemberConfirmat
 	const safeProfession = escapeHtml(data.applicant.profession || '');
 	const safeDateFormatted = escapeHtml(dateFormatted);
 
+	const membershipFeeSummary =
+		data.applicant.membership_fee_status === 'waived_vip'
+			? 'VIP Member — Fee Waived (Honor Code)'
+			: data.applicant.membership_fee_status === 'paid'
+				? `$10.00 CAD Paid via Square${data.applicant.square_payment_id ? ` (Ref: ${data.applicant.square_payment_id})` : ''}`
+				: '';
+	const safeMembershipFeeSummary = escapeHtml(membershipFeeSummary);
+
 	const html = `
 <!DOCTYPE html>
 <html>
@@ -876,6 +902,7 @@ export function buildPendingMemberConfirmationEmail(data: PendingMemberConfirmat
         </tr>
         ${safeLocation ? `<tr><td class="label">Location</td><td class="value">${safeLocation}</td></tr>` : ''}
         ${safeProfession ? `<tr><td class="label">Profession</td><td class="value">${safeProfession}</td></tr>` : ''}
+        ${safeMembershipFeeSummary ? `<tr><td class="label">Membership Fee</td><td class="value" style="color: #34d399;">${safeMembershipFeeSummary}</td></tr>` : ''}
         <tr>
           <td class="label">Application Date</td>
           <td class="value">${safeDateFormatted}</td>

@@ -27,9 +27,29 @@ export interface MemberRow {
 	display_order?: number;
 	status: 'pending' | 'approved' | 'denied' | 'deleted';
 	role: 'admin' | 'bod' | 'member' | 'partner' | string;
+	membership_type?: 'regular' | 'vip' | string;
+	membership_fee_status?: 'unpaid' | 'paid' | 'waived_vip' | string;
+	membership_paid_at?: string | null;
+	membership_expires_at?: string | null;
+	square_payment_id?: string | null;
+	square_receipt_url?: string | null;
 	created_at: string;
 	approved_at: string | null;
 	deleted_at?: string | null;
+}
+
+export interface MembershipPaymentRow {
+	id: string;
+	member_id: string;
+	amount: number;
+	currency: string;
+	payment_method: 'square' | 'honor_code' | string;
+	square_payment_id: string | null;
+	receipt_url: string | null;
+	period_start: string;
+	period_end: string | null;
+	status: 'completed' | 'refunded' | 'failed' | string;
+	created_at: string;
 }
 
 export interface PostRow {
@@ -229,6 +249,7 @@ let memoryOrgRoles: OrganizationalRoleRow[] = [];
 let memoryMemberOrgRoles: MemberOrganizationalRoleRow[] = [];
 let memoryDocuments: DocumentRow[] = [];
 let memoryEvents: EventRow[] = [];
+let memoryMembershipPayments: MembershipPaymentRow[] = [];
 
 async function ensureDbDefaultAdmin(db: any) {
 	if (!dev) return;
@@ -1093,18 +1114,31 @@ export async function createMember(db: any, data: Omit<MemberRow, 'id' | 'create
 		bio: data.bio || null,
 		status: 'pending',
 		role: 'member',
+		membership_type: data.membership_type || 'regular',
+		membership_fee_status: data.membership_fee_status || 'unpaid',
+		membership_paid_at: data.membership_paid_at ?? null,
+		membership_expires_at: data.membership_expires_at ?? null,
+		square_payment_id: data.square_payment_id ?? null,
+		square_receipt_url: data.square_receipt_url ?? null,
 		created_at,
 		approved_at: null
 	};
 
 	if (db) {
 		await db.prepare(
-			`INSERT INTO members (id, email, password_hash, full_name, phone, profession, city, province, bio, status, role, created_at, approved_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			`INSERT INTO members (
+				id, email, password_hash, full_name, phone, profession, city, province, bio, status, role,
+				membership_type, membership_fee_status, membership_paid_at, membership_expires_at, square_payment_id, square_receipt_url,
+				created_at, approved_at
+			)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		).bind(
 			newMember.id, newMember.email, newMember.password_hash, newMember.full_name,
 			newMember.phone, newMember.profession, newMember.city, newMember.province,
-			newMember.bio, newMember.status, newMember.role, newMember.created_at, newMember.approved_at
+			newMember.bio, newMember.status, newMember.role,
+			newMember.membership_type, newMember.membership_fee_status, newMember.membership_paid_at,
+			newMember.membership_expires_at, newMember.square_payment_id, newMember.square_receipt_url,
+			newMember.created_at, newMember.approved_at
 		).run();
 	} else {
 		memoryMembers.push(newMember);
@@ -3527,6 +3561,81 @@ export async function getFeaturedEvent(db: any): Promise<EventRow | null> {
 		if (res) return res as EventRow;
 	}
 	return memoryEvents.find((e) => e.is_featured === 1 && e.status === 'upcoming') || memoryEvents[0] || null;
+}
+
+export async function createMembershipPayment(
+	db: any,
+	data: {
+		id?: string;
+		member_id: string;
+		amount: number;
+		currency?: string;
+		payment_method: 'square' | 'honor_code' | string;
+		square_payment_id?: string | null;
+		receipt_url?: string | null;
+		period_start: string;
+		period_end?: string | null;
+		status?: string;
+	}
+): Promise<MembershipPaymentRow> {
+	await ensureLocalDefaultAdmin();
+	const row: MembershipPaymentRow = {
+		id: data.id || `mp_${crypto.randomUUID().slice(0, 12)}`,
+		member_id: data.member_id,
+		amount: data.amount,
+		currency: data.currency || 'CAD',
+		payment_method: data.payment_method,
+		square_payment_id: data.square_payment_id ?? null,
+		receipt_url: data.receipt_url ?? null,
+		period_start: data.period_start,
+		period_end: data.period_end ?? null,
+		status: data.status || 'completed',
+		created_at: new Date().toISOString()
+	};
+
+	if (db) {
+		await db
+			.prepare(
+				`INSERT INTO membership_payments (
+					id, member_id, amount, currency, payment_method, square_payment_id, receipt_url,
+					period_start, period_end, status, created_at
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			)
+			.bind(
+				row.id,
+				row.member_id,
+				row.amount,
+				row.currency,
+				row.payment_method,
+				row.square_payment_id,
+				row.receipt_url,
+				row.period_start,
+				row.period_end,
+				row.status,
+				row.created_at
+			)
+			.run();
+	} else {
+		memoryMembershipPayments.push(row);
+	}
+	return row;
+}
+
+export async function getMembershipPaymentsByMemberId(
+	db: any,
+	memberId: string
+): Promise<MembershipPaymentRow[]> {
+	await ensureLocalDefaultAdmin();
+	if (db) {
+		const res = await db
+			.prepare(`SELECT * FROM membership_payments WHERE member_id = ? ORDER BY created_at DESC`)
+			.bind(memberId)
+			.all();
+		return (res.results || []) as MembershipPaymentRow[];
+	}
+	return memoryMembershipPayments
+		.filter((p) => p.member_id === memberId)
+		.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 }
 
 

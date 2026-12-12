@@ -26,6 +26,12 @@ CREATE TABLE IF NOT EXISTS members (
     display_order INTEGER DEFAULT 100,
     status TEXT NOT NULL DEFAULT 'pending', -- 'pending', 'approved', 'denied'
     role TEXT NOT NULL DEFAULT 'member', -- 'member', 'admin', 'bod', 'partner', etc.
+    membership_type TEXT NOT NULL DEFAULT 'regular',
+    membership_fee_status TEXT NOT NULL DEFAULT 'unpaid',
+    membership_paid_at TEXT,
+    membership_expires_at TEXT,
+    square_payment_id TEXT,
+    square_receipt_url TEXT,
     created_at TEXT NOT NULL,
     approved_at TEXT
 );
@@ -195,6 +201,23 @@ CREATE INDEX IF NOT EXISTS idx_documents_slug ON documents(slug);
 CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status);
 CREATE INDEX IF NOT EXISTS idx_documents_category ON documents(category);
 CREATE INDEX IF NOT EXISTS idx_documents_visibility ON documents(visibility);
+
+CREATE TABLE IF NOT EXISTS membership_payments (
+    id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL,
+    amount REAL NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'CAD',
+    payment_method TEXT NOT NULL,
+    square_payment_id TEXT,
+    receipt_url TEXT,
+    period_start TEXT NOT NULL,
+    period_end TEXT,
+    status TEXT NOT NULL DEFAULT 'completed',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_membership_payments_member_id ON membership_payments(member_id);
 
 
 

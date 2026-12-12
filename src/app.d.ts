@@ -25,6 +25,8 @@ declare global {
 				SQUARE_ACCESS_TOKEN?: string;
 				SQUARE_LOCATION_ID?: string;
 				SQUARE_ENVIRONMENT?: 'production' | 'sandbox';
+				MEMBERSHIP_HONOR_CODES?: string;
+				VIP_HONOR_CODE?: string;
 				CLOUDFLARE_API_TOKEN?: string;
 				CLOUDFLARE_ACCOUNT_ID?: string;
 				CLOUDFLARE_FROM_EMAIL?: string;
