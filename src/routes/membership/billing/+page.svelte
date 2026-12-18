@@ -196,7 +196,7 @@
 				{#if data.square?.isConfigured}
 					<form bind:this={formElement} method="POST" action="?/updateCard" onsubmit={handleCardSubmit} class="space-y-4">
 						<input type="hidden" name="payment_token" value={paymentTokenValue} />
-						<div id="billing-card-container" style="color-scheme: dark;" class="min-h-[96px] rounded-xl border border-slate-800 bg-slate-950 p-3"></div>
+						<div id="billing-card-container" class="min-h-[96px] rounded-xl border border-slate-800 bg-slate-950 p-3"></div>
 						{#if !isSquareInitialized && !squareInitError}
 							<p class="text-xs text-slate-500">Loading secure Square payment form...</p>
 						{/if}

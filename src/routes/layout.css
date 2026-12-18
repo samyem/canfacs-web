@@ -214,3 +214,17 @@
 	box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
 }
 
+/* Prevent browser opaque-white backdrop on cross-origin Square iframes when root uses color-scheme: dark */
+#membership-card-container,
+#billing-card-container,
+#card-container,
+.sq-card-wrapper,
+.sq-card-iframe-container,
+.sq-card-iframe {
+	color-scheme: light !important;
+}
+
+.sq-card-iframe-container {
+	background-color: #0f172a !important;
+}
+

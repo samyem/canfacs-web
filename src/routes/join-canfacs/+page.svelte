@@ -620,7 +620,6 @@
 									</div>
 									<div
 										id="membership-card-container"
-										style="color-scheme: dark;"
 										class="min-h-[96px] rounded-xl border border-slate-800 bg-slate-950 p-3"
 									></div>
 									{#if !isSquareInitialized && !squareInitError}

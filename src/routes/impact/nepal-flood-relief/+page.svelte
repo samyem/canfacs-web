@@ -633,7 +633,6 @@
 									<!-- Square Web Payments SDK Card container -->
 									<div
 										id="card-container"
-										style="color-scheme: dark;"
 										class="min-h-[90px] rounded-xl bg-slate-950 border border-slate-800 p-2"
 									></div>
 
