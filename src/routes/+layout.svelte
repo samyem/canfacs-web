@@ -495,7 +495,7 @@
 				<p class="text-sm text-slate-400 mb-4">Email: <a href="mailto:info@canfacs.org" class="hover:text-red-400 transition-colors underline">info@canfacs.org</a></p>
 				<div class="inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-slate-300">
 					<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-					Active Community 2026
+					Active Community since 2016
 				</div>
 			</div>
 		</div>
