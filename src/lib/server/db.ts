@@ -27,12 +27,21 @@ export interface MemberRow {
 	display_order?: number;
 	status: 'pending' | 'approved' | 'denied' | 'deleted';
 	role: 'admin' | 'bod' | 'member' | 'partner' | string;
-	membership_type?: 'regular' | 'vip' | string;
-	membership_fee_status?: 'unpaid' | 'paid' | 'waived_vip' | string;
+	membership_type?: 'life' | 'general' | 'regular' | string;
+	membership_fee_status?: 'unpaid' | 'paid' | 'on_hold' | string;
 	membership_paid_at?: string | null;
 	membership_expires_at?: string | null;
 	square_payment_id?: string | null;
 	square_receipt_url?: string | null;
+	square_customer_id?: string | null;
+	square_card_id?: string | null;
+	card_brand?: string | null;
+	card_last4?: string | null;
+	card_exp_month?: number | null;
+	card_exp_year?: number | null;
+	auto_renew?: boolean | number;
+	renewal_reminder_sent_at?: string | null;
+	card_expiry_alert_sent_at?: string | null;
 	created_at: string;
 	approved_at: string | null;
 	deleted_at?: string | null;
@@ -1114,12 +1123,21 @@ export async function createMember(db: any, data: Omit<MemberRow, 'id' | 'create
 		bio: data.bio || null,
 		status: 'pending',
 		role: 'member',
-		membership_type: data.membership_type || 'regular',
+		membership_type: data.membership_type || 'general',
 		membership_fee_status: data.membership_fee_status || 'unpaid',
 		membership_paid_at: data.membership_paid_at ?? null,
 		membership_expires_at: data.membership_expires_at ?? null,
 		square_payment_id: data.square_payment_id ?? null,
 		square_receipt_url: data.square_receipt_url ?? null,
+		square_customer_id: data.square_customer_id ?? null,
+		square_card_id: data.square_card_id ?? null,
+		card_brand: data.card_brand ?? null,
+		card_last4: data.card_last4 ?? null,
+		card_exp_month: data.card_exp_month ?? null,
+		card_exp_year: data.card_exp_year ?? null,
+		auto_renew: data.auto_renew !== undefined ? (data.auto_renew ? 1 : 0) : (data.membership_type === 'life' ? 0 : 1),
+		renewal_reminder_sent_at: data.renewal_reminder_sent_at ?? null,
+		card_expiry_alert_sent_at: data.card_expiry_alert_sent_at ?? null,
 		created_at,
 		approved_at: null
 	};
@@ -1129,15 +1147,20 @@ export async function createMember(db: any, data: Omit<MemberRow, 'id' | 'create
 			`INSERT INTO members (
 				id, email, password_hash, full_name, phone, profession, city, province, bio, status, role,
 				membership_type, membership_fee_status, membership_paid_at, membership_expires_at, square_payment_id, square_receipt_url,
+				square_customer_id, square_card_id, card_brand, card_last4, card_exp_month, card_exp_year, auto_renew,
+				renewal_reminder_sent_at, card_expiry_alert_sent_at,
 				created_at, approved_at
 			)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 		).bind(
 			newMember.id, newMember.email, newMember.password_hash, newMember.full_name,
 			newMember.phone, newMember.profession, newMember.city, newMember.province,
 			newMember.bio, newMember.status, newMember.role,
 			newMember.membership_type, newMember.membership_fee_status, newMember.membership_paid_at,
 			newMember.membership_expires_at, newMember.square_payment_id, newMember.square_receipt_url,
+			newMember.square_customer_id, newMember.square_card_id, newMember.card_brand, newMember.card_last4,
+			newMember.card_exp_month, newMember.card_exp_year, newMember.auto_renew,
+			newMember.renewal_reminder_sent_at, newMember.card_expiry_alert_sent_at,
 			newMember.created_at, newMember.approved_at
 		).run();
 	} else {
@@ -3636,6 +3659,97 @@ export async function getMembershipPaymentsByMemberId(
 	return memoryMembershipPayments
 		.filter((p) => p.member_id === memberId)
 		.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+}
+
+export async function updateMemberBilling(
+	db: any,
+	memberId: string,
+	updates: Partial<
+		Pick<
+			MemberRow,
+			| 'membership_type'
+			| 'membership_fee_status'
+			| 'membership_paid_at'
+			| 'membership_expires_at'
+			| 'square_payment_id'
+			| 'square_receipt_url'
+			| 'square_customer_id'
+			| 'square_card_id'
+			| 'card_brand'
+			| 'card_last4'
+			| 'card_exp_month'
+			| 'card_exp_year'
+			| 'auto_renew'
+			| 'renewal_reminder_sent_at'
+			| 'card_expiry_alert_sent_at'
+		>
+	>
+): Promise<void> {
+	await ensureLocalDefaultAdmin();
+	const allowedKeys = [
+		'membership_type',
+		'membership_fee_status',
+		'membership_paid_at',
+		'membership_expires_at',
+		'square_payment_id',
+		'square_receipt_url',
+		'square_customer_id',
+		'square_card_id',
+		'card_brand',
+		'card_last4',
+		'card_exp_month',
+		'card_exp_year',
+		'auto_renew',
+		'renewal_reminder_sent_at',
+		'card_expiry_alert_sent_at'
+	] as const;
+
+	const entries: [string, unknown][] = [];
+	for (const key of allowedKeys) {
+		if (updates[key] !== undefined) {
+			const val = key === 'auto_renew' ? (updates[key] ? 1 : 0) : updates[key];
+			entries.push([key, val]);
+		}
+	}
+	if (entries.length === 0) return;
+
+	if (db) {
+		const setClause = entries.map(([k]) => `${k} = ?`).join(', ');
+		const values = entries.map(([, v]) => v);
+		await db
+			.prepare(`UPDATE members SET ${setClause} WHERE id = ?`)
+			.bind(...values, memberId)
+			.run();
+	} else {
+		const member = memoryMembers.find((m) => m.id === memberId);
+		if (member) {
+			for (const [k, v] of entries) {
+				(member as any)[k] = v;
+			}
+		}
+	}
+}
+
+export async function getGeneralMembersForRenewal(db: any): Promise<MemberRow[]> {
+	await ensureLocalDefaultAdmin();
+	if (db) {
+		const res = await db
+			.prepare(
+				`SELECT * FROM members
+				 WHERE membership_type IN ('general', 'regular')
+				   AND status NOT IN ('deleted', 'denied')
+				   AND membership_expires_at IS NOT NULL`
+			)
+			.all();
+		return (res.results || []) as MemberRow[];
+	}
+	return memoryMembers.filter(
+		(m) =>
+			(m.membership_type === 'general' || m.membership_type === 'regular') &&
+			m.status !== 'deleted' &&
+			m.status !== 'denied' &&
+			Boolean(m.membership_expires_at)
+	);
 }
 
 

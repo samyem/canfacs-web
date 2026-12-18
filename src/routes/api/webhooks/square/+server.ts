@@ -38,7 +38,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 			const receiptUrl = payment.receipt_url || '';
 
 			if (
-				note.startsWith('CANFACS Annual Membership') ||
+				(note.startsWith('CANFACS ') && note.includes('Membership')) ||
 				referenceId.startsWith('membership')
 			) {
 				console.log('[Square Webhook] Membership payment event received:', paymentId, status);

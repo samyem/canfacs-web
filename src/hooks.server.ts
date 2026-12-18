@@ -31,7 +31,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 					fullName: member.full_name,
 					avatarUrl: member.avatar_url || null,
 					role: member.role,
-					status: member.status
+					status: member.status,
+					membershipType: member.membership_type || 'general',
+					membershipFeeStatus: member.membership_fee_status || 'unpaid'
 				};
 			}
 		}

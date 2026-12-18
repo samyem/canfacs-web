@@ -102,6 +102,7 @@ export interface ProcessPaymentParams {
 	message?: string;
 	note?: string;
 	referenceId?: string;
+	customerId?: string;
 	idempotencyKey?: string;
 }
 
@@ -153,6 +154,9 @@ export async function processSquarePayment(params: ProcessPaymentParams): Promis
 	if (params.referenceId) {
 		requestBody.reference_id = params.referenceId.slice(0, 40);
 	}
+	if (params.customerId) {
+		requestBody.customer_id = params.customerId;
+	}
 
 	const response = await fetch(`${config.baseUrl}/v2/payments`, {
 		method: 'POST',
@@ -188,5 +192,115 @@ export async function processSquarePayment(params: ProcessPaymentParams): Promis
 		receiptUrl: payment.receipt_url || undefined,
 		amount: Number(payment.amount_money.amount) / 100,
 		currency: payment.amount_money.currency
+	};
+}
+
+/**
+ * Creates a Square Customer profile so a Card on File can be attached for recurring billing.
+ */
+export async function createSquareCustomer(params: {
+	platform?: App.Platform;
+	fullName: string;
+	email: string;
+	phone?: string | null;
+}): Promise<{ customerId: string }> {
+	const config = getSquareConfig(params.platform);
+	if (!config.isConfigured) {
+		throw new Error(
+			'Square payment credentials are not configured. Please set SQUARE_APPLICATION_ID and SQUARE_ACCESS_TOKEN.'
+		);
+	}
+
+	const nameParts = params.fullName.trim().split(/\s+/);
+	const givenName = nameParts[0] || params.fullName;
+	const familyName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : undefined;
+
+	const response = await fetch(`${config.baseUrl}/v2/customers`, {
+		method: 'POST',
+		headers: {
+			'Square-Version': '2024-10-16',
+			Authorization: `Bearer ${config.accessToken}`,
+			'Content-Type': 'application/json'
+		},
+		body: JSON.stringify({
+			idempotency_key: `cust_${crypto.randomUUID()}`,
+			given_name: givenName,
+			family_name: familyName,
+			email_address: params.email.trim(),
+			phone_number: params.phone?.trim() || undefined
+		})
+	});
+
+	const resData = await response.json().catch(() => ({}));
+	if (!response.ok || resData.errors || !resData.customer?.id) {
+		const firstError = resData.errors?.[0];
+		const errorMsg =
+			firstError?.detail ||
+			firstError?.code ||
+			`Customer creation failed with status ${response.status}.`;
+		console.error('Square Create Customer API error:', resData);
+		throw new Error(errorMsg);
+	}
+
+	return { customerId: resData.customer.id };
+}
+
+/**
+ * Saves a tokenized card (sourceId) as a Card on File for a Square Customer.
+ */
+export async function createSquareCardOnFile(params: {
+	platform?: App.Platform;
+	sourceId: string;
+	customerId: string;
+	cardholderName?: string;
+}): Promise<{
+	cardId: string;
+	cardBrand: string | null;
+	last4: string | null;
+	expMonth: number | null;
+	expYear: number | null;
+}> {
+	const config = getSquareConfig(params.platform);
+	if (!config.isConfigured) {
+		throw new Error(
+			'Square payment credentials are not configured. Please set SQUARE_APPLICATION_ID and SQUARE_ACCESS_TOKEN.'
+		);
+	}
+
+	const response = await fetch(`${config.baseUrl}/v2/cards`, {
+		method: 'POST',
+		headers: {
+			'Square-Version': '2024-10-16',
+			Authorization: `Bearer ${config.accessToken}`,
+			'Content-Type': 'application/json'
+		},
+		body: JSON.stringify({
+			idempotency_key: `card_${crypto.randomUUID()}`,
+			source_id: params.sourceId,
+			card: {
+				customer_id: params.customerId,
+				cardholder_name: params.cardholderName || undefined
+			}
+		})
+	});
+
+	const resData = await response.json().catch(() => ({}));
+	if (!response.ok || resData.errors || !resData.card?.id) {
+		const firstError = resData.errors?.[0];
+		const errorMsg =
+			firstError?.detail ||
+			firstError?.code ||
+			`Saving card on file failed with status ${response.status}.`;
+		console.error('Square Create Card API error:', resData);
+		throw new Error(errorMsg);
+	}
+
+	const card = resData.card;
+	return {
+		cardId: card.id,
+		cardBrand: card.card_brand || null,
+		last4: card.last_4 || null,
+		expMonth: typeof card.exp_month === 'number' ? card.exp_month : null,
+		expYear: typeof card.exp_year === 'number' ? card.exp_year : null
 	};
 }

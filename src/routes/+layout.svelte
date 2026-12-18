@@ -287,6 +287,15 @@
 						<span>🌐</span>
 						<span>Community Feed</span>
 					</a>
+					<a
+						href="/membership/billing"
+						class="px-3.5 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 {data.pathname === '/membership/billing'
+							? 'bg-emerald-600 text-white font-bold shadow-md shadow-emerald-600/20'
+							: 'bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white border border-slate-700/80'}"
+					>
+						<span>💳</span>
+						<span>Billing</span>
+					</a>
 					{#if data.user.role === 'admin' || data.user.role === 'bod'}
 						<a
 							href="/members"
@@ -347,6 +356,15 @@
 				{/if}
 			</div>
 		</nav>
+	{/if}
+
+	{#if data.user?.membershipFeeStatus === 'on_hold'}
+		<div class="bg-red-950/90 border-b border-red-700/70 px-4 py-2.5 text-center text-xs sm:text-sm text-red-200">
+			⚠️ Your CANFACS membership is currently <strong>On Hold</strong> due to a pending renewal.
+			<a href="/membership/billing" class="ml-2 underline font-bold text-white hover:text-amber-300">
+				Update your card &amp; reactivate →
+			</a>
+		</div>
 	{/if}
 
 	<!-- Main Page Content -->

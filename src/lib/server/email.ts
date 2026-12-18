@@ -629,12 +629,13 @@ export function buildNewMemberAdminNotificationEmail(data: NewMemberAdminNotific
 	const safeReviewUrl = escapeHtml(reviewUrl);
 	const cleanSubjectName = sanitizeHeader(data.applicant.full_name);
 
+	const isLife = data.applicant.membership_type === 'life';
 	const membershipFeeLabel =
-		data.applicant.membership_fee_status === 'waived_vip'
-			? 'VIP Member — Fee Waived (Honor Code)'
-			: data.applicant.membership_fee_status === 'paid'
-				? `$10.00 CAD Paid via Square${data.applicant.square_payment_id ? ` (Ref: ${data.applicant.square_payment_id})` : ''}`
-				: '';
+		data.applicant.membership_fee_status === 'paid'
+			? isLife
+				? `Life Membership — $100.00 CAD (One-Time)${data.applicant.square_payment_id ? ` (Ref: ${data.applicant.square_payment_id})` : ''}`
+				: `General Membership — $10.00 CAD / Year (Auto-Renewing)${data.applicant.square_payment_id ? ` (Ref: ${data.applicant.square_payment_id})` : ''}`
+			: '';
 	const safeMembershipFeeLabel = escapeHtml(membershipFeeLabel);
 
 	const html = `
@@ -834,12 +835,13 @@ export function buildPendingMemberConfirmationEmail(data: PendingMemberConfirmat
 	const safeProfession = escapeHtml(data.applicant.profession || '');
 	const safeDateFormatted = escapeHtml(dateFormatted);
 
+	const isLife = data.applicant.membership_type === 'life';
 	const membershipFeeSummary =
-		data.applicant.membership_fee_status === 'waived_vip'
-			? 'VIP Member — Fee Waived (Honor Code)'
-			: data.applicant.membership_fee_status === 'paid'
-				? `$10.00 CAD Paid via Square${data.applicant.square_payment_id ? ` (Ref: ${data.applicant.square_payment_id})` : ''}`
-				: '';
+		data.applicant.membership_fee_status === 'paid'
+			? isLife
+				? `Life Membership — $100.00 CAD (One-Time)${data.applicant.square_payment_id ? ` (Ref: ${data.applicant.square_payment_id})` : ''}`
+				: `General Membership — $10.00 CAD / Year (Auto-Renewing)${data.applicant.square_payment_id ? ` (Ref: ${data.applicant.square_payment_id})` : ''}`
+			: '';
 	const safeMembershipFeeSummary = escapeHtml(membershipFeeSummary);
 
 	const html = `
@@ -990,4 +992,209 @@ export async function sendPendingMemberConfirmationEmail(
 		},
 		env
 	);
+}
+
+function formatMembershipEmailDate(isoOrDate: string): string {
+	try {
+		return new Date(isoOrDate).toLocaleDateString('en-CA', {
+			year: 'numeric',
+			month: 'long',
+			day: 'numeric',
+			timeZone: 'America/Toronto'
+		});
+	} catch {
+		return isoOrDate;
+	}
+}
+
+export async function sendRenewalReminderEmail(
+	data: {
+		to: string;
+		memberName: string;
+		renewalDate: string;
+		amountCAD: number;
+		cardBrand?: string | null;
+		cardLast4?: string | null;
+		billingUrl: string;
+	},
+	env?: Record<string, any>
+): Promise<{ success: boolean; error?: string; delivered?: boolean }> {
+	const safeName = escapeHtml(data.memberName || 'Valued Member');
+	const formattedDate = formatMembershipEmailDate(data.renewalDate);
+	const safeDate = escapeHtml(formattedDate);
+	const cardText = data.cardLast4
+		? `${data.cardBrand || 'Card'} ending in ${data.cardLast4}`
+		: 'your card on file';
+	const safeCard = escapeHtml(cardText);
+	const safeBillingUrl = escapeHtml(data.billingUrl);
+	const subject = `Upcoming CANFACS Membership Renewal (${formattedDate})`;
+
+	const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b0f19; color: #f8fafc; margin: 0; padding: 24px;">
+  <div style="max-width: 600px; margin: 0 auto; background: #111827; border-radius: 20px; border: 1px solid #1f2937; padding: 36px;">
+    <div style="text-align: center; border-bottom: 1px solid #1f2937; padding-bottom: 20px; margin-bottom: 20px;">
+      <div style="display: inline-block; background: #2563eb; color: #ffffff; padding: 5px 14px; border-radius: 9999px; font-size: 11px; font-weight: 800; text-transform: uppercase; margin-bottom: 12px;">Renewal Reminder</div>
+      <h1 style="margin: 0; color: #ffffff; font-size: 22px;">Upcoming Annual Membership Renewal</h1>
+    </div>
+    <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6;">Dear ${safeName},</p>
+    <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6;">
+      This is a friendly reminder that your <strong>CANFACS General Membership ($${data.amountCAD.toFixed(2)} CAD/year)</strong> is scheduled to renew automatically on <strong>${safeDate}</strong> using ${safeCard}.
+    </p>
+    <p style="font-size: 13px; color: #94a3b8; line-height: 1.6;">
+      If your card details are up to date, no action is needed. If you need to update your payment card, you can do so anytime from your billing page.
+    </p>
+    <div style="text-align: center; margin: 28px 0;">
+      <a href="${safeBillingUrl}" style="display: inline-block; background: linear-gradient(135deg, #dc2626, #e11d48); color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 12px;">Manage Membership Billing →</a>
+    </div>
+    <p style="font-size: 12px; color: #64748b; text-align: center;">Canada-Nepal Friendship & Cultural Society (CANFACS) • info@canfacs.org</p>
+  </div>
+</body>
+</html>`;
+
+	const text = `Dear ${sanitizeHeader(data.memberName || 'Valued Member')},\n\nYour CANFACS General Membership ($${data.amountCAD.toFixed(2)} CAD/year) is scheduled to renew automatically on ${formattedDate} using ${cardText}.\n\nManage billing: ${data.billingUrl}\n\nCANFACS • info@canfacs.org`;
+
+	return await sendCustomEmail({ to: data.to, subject, html, text }, env);
+}
+
+export async function sendCardExpiringEmail(
+	data: {
+		to: string;
+		memberName: string;
+		renewalDate: string;
+		cardBrand?: string | null;
+		cardLast4?: string | null;
+		expMonth?: number | null;
+		expYear?: number | null;
+		billingUrl: string;
+	},
+	env?: Record<string, any>
+): Promise<{ success: boolean; error?: string; delivered?: boolean }> {
+	const safeName = escapeHtml(data.memberName || 'Valued Member');
+	const formattedDate = formatMembershipEmailDate(data.renewalDate);
+	const safeDate = escapeHtml(formattedDate);
+	const cardDesc = data.cardLast4
+		? `${data.cardBrand || 'Card'} ending in ${data.cardLast4}${data.expMonth && data.expYear ? ` (Exp ${String(data.expMonth).padStart(2, '0')}/${data.expYear})` : ''}`
+		: 'your card on file';
+	const safeCardDesc = escapeHtml(cardDesc);
+	const safeBillingUrl = escapeHtml(data.billingUrl);
+	const subject = 'Action Required: Update Your Expiring Card for CANFACS Membership';
+
+	const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b0f19; color: #f8fafc; margin: 0; padding: 24px;">
+  <div style="max-width: 600px; margin: 0 auto; background: #111827; border-radius: 20px; border: 1px solid #92400e; padding: 36px;">
+    <div style="text-align: center; border-bottom: 1px solid #1f2937; padding-bottom: 20px; margin-bottom: 20px;">
+      <div style="display: inline-block; background: #f59e0b; color: #0f172a; padding: 5px 14px; border-radius: 9999px; font-size: 11px; font-weight: 800; text-transform: uppercase; margin-bottom: 12px;">Card Update Needed</div>
+      <h1 style="margin: 0; color: #ffffff; font-size: 22px;">Your Payment Card Is Expiring</h1>
+    </div>
+    <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6;">Dear ${safeName},</p>
+    <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6;">
+      Your saved payment method (${safeCardDesc}) will be expired by your upcoming renewal date on <strong>${safeDate}</strong>.
+    </p>
+    <p style="font-size: 13px; color: #fcd34d; line-height: 1.6;">
+      Please update your card on file before ${safeDate} to keep your $10/year General Membership active and avoid having your membership put on hold.
+    </p>
+    <div style="text-align: center; margin: 28px 0;">
+      <a href="${safeBillingUrl}" style="display: inline-block; background: linear-gradient(135deg, #f59e0b, #d97706); color: #0f172a; text-decoration: none; font-weight: 800; font-size: 14px; padding: 12px 24px; border-radius: 12px;">Update Card Now →</a>
+    </div>
+    <p style="font-size: 12px; color: #64748b; text-align: center;">Canada-Nepal Friendship & Cultural Society (CANFACS) • info@canfacs.org</p>
+  </div>
+</body>
+</html>`;
+
+	const text = `Dear ${sanitizeHeader(data.memberName || 'Valued Member')},\n\nYour saved payment method (${cardDesc}) will be expired by your renewal date (${formattedDate}). Please update your card at ${data.billingUrl} to avoid having your membership put on hold.\n\nCANFACS • info@canfacs.org`;
+
+	return await sendCustomEmail({ to: data.to, subject, html, text }, env);
+}
+
+export async function sendRenewalSuccessEmail(
+	data: {
+		to: string;
+		memberName: string;
+		amountCAD: number;
+		nextExpiryDate: string;
+		transactionId: string;
+		receiptUrl?: string | null;
+	},
+	env?: Record<string, any>
+): Promise<{ success: boolean; error?: string; delivered?: boolean }> {
+	const safeName = escapeHtml(data.memberName || 'Valued Member');
+	const formattedNext = formatMembershipEmailDate(data.nextExpiryDate);
+	const safeNext = escapeHtml(formattedNext);
+	const safeTx = escapeHtml(data.transactionId);
+	const subject = 'CANFACS Membership Renewed Successfully';
+
+	const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b0f19; color: #f8fafc; margin: 0; padding: 24px;">
+  <div style="max-width: 600px; margin: 0 auto; background: #111827; border-radius: 20px; border: 1px solid #065f46; padding: 36px;">
+    <div style="text-align: center; border-bottom: 1px solid #1f2937; padding-bottom: 20px; margin-bottom: 20px;">
+      <div style="display: inline-block; background: #10b981; color: #0f172a; padding: 5px 14px; border-radius: 9999px; font-size: 11px; font-weight: 800; text-transform: uppercase; margin-bottom: 12px;">Renewal Confirmed</div>
+      <h1 style="margin: 0; color: #ffffff; font-size: 22px;">Thank You for Renewing!</h1>
+    </div>
+    <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6;">Dear ${safeName},</p>
+    <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6;">
+      Your <strong>CANFACS General Membership</strong> has been renewed for <strong>$${data.amountCAD.toFixed(2)} CAD</strong>. Your membership is now active through <strong>${safeNext}</strong>.
+    </p>
+    <p style="font-size: 12px; color: #94a3b8; font-family: monospace;">Transaction ID: ${safeTx}</p>
+    ${data.receiptUrl ? `<div style="text-align: center; margin: 24px 0;"><a href="${escapeHtml(data.receiptUrl)}" style="display: inline-block; background: #10b981; color: #0f172a; text-decoration: none; font-weight: 800; font-size: 13px; padding: 10px 20px; border-radius: 10px;">View Square Receipt →</a></div>` : ''}
+    <p style="font-size: 12px; color: #64748b; text-align: center;">Canada-Nepal Friendship & Cultural Society (CANFACS) • info@canfacs.org</p>
+  </div>
+</body>
+</html>`;
+
+	const text = `Dear ${sanitizeHeader(data.memberName || 'Valued Member')},\n\nYour CANFACS General Membership has been renewed for $${data.amountCAD.toFixed(2)} CAD. Active through ${formattedNext}.\nTransaction ID: ${data.transactionId}\n${data.receiptUrl ? `Receipt: ${data.receiptUrl}\n` : ''}\nCANFACS • info@canfacs.org`;
+
+	return await sendCustomEmail({ to: data.to, subject, html, text }, env);
+}
+
+export async function sendMembershipOnHoldEmail(
+	data: {
+		to: string;
+		memberName: string;
+		reason: string;
+		billingUrl: string;
+	},
+	env?: Record<string, any>
+): Promise<{ success: boolean; error?: string; delivered?: boolean }> {
+	const safeName = escapeHtml(data.memberName || 'Valued Member');
+	const safeReason = escapeHtml(data.reason);
+	const safeBillingUrl = escapeHtml(data.billingUrl);
+	const subject = 'Important: Your CANFACS Membership Has Been Put On Hold';
+
+	const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b0f19; color: #f8fafc; margin: 0; padding: 24px;">
+  <div style="max-width: 600px; margin: 0 auto; background: #111827; border-radius: 20px; border: 1px solid #991b1b; padding: 36px;">
+    <div style="text-align: center; border-bottom: 1px solid #1f2937; padding-bottom: 20px; margin-bottom: 20px;">
+      <div style="display: inline-block; background: #dc2626; color: #ffffff; padding: 5px 14px; border-radius: 9999px; font-size: 11px; font-weight: 800; text-transform: uppercase; margin-bottom: 12px;">Membership On Hold</div>
+      <h1 style="margin: 0; color: #ffffff; font-size: 22px;">Membership Renewal Could Not Be Completed</h1>
+    </div>
+    <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6;">Dear ${safeName},</p>
+    <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6;">
+      We were unable to renew your <strong>CANFACS General Membership ($10.00 CAD/year)</strong> (${safeReason}), so your membership has been placed <strong>On Hold</strong>.
+    </p>
+    <p style="font-size: 13px; color: #94a3b8; line-height: 1.6;">
+      Please update your payment card on your billing page to process your $10 CAD annual renewal and immediately restore your active membership benefits.
+    </p>
+    <div style="text-align: center; margin: 28px 0;">
+      <a href="${safeBillingUrl}" style="display: inline-block; background: linear-gradient(135deg, #dc2626, #e11d48); color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 12px;">Update Card & Reactivate →</a>
+    </div>
+    <p style="font-size: 12px; color: #64748b; text-align: center;">Canada-Nepal Friendship & Cultural Society (CANFACS) • info@canfacs.org</p>
+  </div>
+</body>
+</html>`;
+
+	const text = `Dear ${sanitizeHeader(data.memberName || 'Valued Member')},\n\nWe were unable to renew your CANFACS General Membership (${data.reason}), so your membership has been placed On Hold.\n\nUpdate your card and reactivate at: ${data.billingUrl}\n\nCANFACS • info@canfacs.org`;
+
+	return await sendCustomEmail({ to: data.to, subject, html, text }, env);
 }

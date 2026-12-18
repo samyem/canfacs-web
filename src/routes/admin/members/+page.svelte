@@ -26,6 +26,27 @@
 	let isRoleDropdownOpen = $state(false);
 	let isCreatingMember = $state(false);
 	let resettingPasswordId = $state<string | null>(null);
+	let isRunningRenewalCheck = $state(false);
+	let renewalCheckMessage = $state<string | null>(null);
+
+	async function runRenewalCheck() {
+		isRunningRenewalCheck = true;
+		renewalCheckMessage = null;
+		try {
+			const res = await fetch('/api/cron/membership-renewals', { method: 'POST' });
+			const result: any = await res.json();
+			if (!res.ok) {
+				renewalCheckMessage = `⚠️ ${result.error || 'Renewal check failed'}`;
+			} else {
+				renewalCheckMessage = `✓ Checked ${result.checked} members • Reminders: ${result.remindersSent} • Card Alerts: ${result.cardExpiryAlerts} • Renewed: ${result.renewed} • Put On Hold: ${result.putOnHold}`;
+				await invalidateAll();
+			}
+		} catch (err: any) {
+			renewalCheckMessage = `⚠️ ${err?.message || 'Network error running renewal check'}`;
+		} finally {
+			isRunningRenewalCheck = false;
+		}
+	}
 
 	function openCreateModal() {
 		editingMember = {
@@ -247,6 +268,15 @@
 					<span>Add New Member</span>
 				</button>
 
+				<button
+					type="button"
+					onclick={runRenewalCheck}
+					disabled={isRunningRenewalCheck}
+					class="px-4 py-2 rounded-xl bg-slate-900 border border-sky-500/40 text-xs font-bold text-sky-300 hover:bg-sky-950/60 transition-colors disabled:opacity-50"
+				>
+					{isRunningRenewalCheck ? 'Running Renewals...' : '🔄 Run Renewal Check'}
+				</button>
+
 				<span class="px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-300">
 					⏳ Pending: <span class="text-amber-400 font-bold ml-1">{pendingMembers.length}</span>
 				</span>
@@ -271,6 +301,11 @@
 		</div>
 
 		<!-- Action / Status Notice -->
+		{#if renewalCheckMessage}
+			<div class="p-4 rounded-xl bg-sky-950/70 border border-sky-500/40 text-sky-200 text-xs leading-relaxed shadow-lg">
+				{renewalCheckMessage}
+			</div>
+		{/if}
 		{#if form?.message}
 			<div class="p-4 rounded-xl {form?.success ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300' : 'bg-red-950/80 border-red-500/50 text-red-300'} border text-xs leading-relaxed flex items-center justify-between shadow-lg">
 				<span>{form?.success ? '✅' : '⚠️'} {form.message || form.error}</span>
@@ -638,13 +673,17 @@
 										</span>
 									{/if}
 
-									{#if member.membership_fee_status === 'paid'}
-										<span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-											💳 Paid $10/yr
-										</span>
-									{:else if member.membership_fee_status === 'waived_vip'}
+									{#if member.membership_type === 'life'}
 										<span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30">
-											⭐ VIP Honor Code
+											👑 Life ($100)
+										</span>
+									{:else if member.membership_fee_status === 'on_hold'}
+										<span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-red-500/20 text-red-300 border border-red-500/30">
+											⏸️ On Hold
+										</span>
+									{:else if member.membership_fee_status === 'paid'}
+										<span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+											🔄 General ($10/yr)
 										</span>
 									{/if}
 								</div>
@@ -686,14 +725,24 @@
 										{#if member.instagram_id}<span>IG: {member.instagram_id}</span>{/if}
 									</p>
 								{/if}
-								{#if member.membership_fee_status === 'paid' || member.membership_fee_status === 'waived_vip'}
+								{#if member.membership_fee_status === 'paid' || member.membership_fee_status === 'on_hold'}
 									<p class="text-[11px] text-slate-300 flex flex-wrap items-center gap-2">
 										<strong class="text-emerald-400 font-medium">Membership:</strong>
 										<span>
-											{member.membership_fee_status === 'waived_vip'
-												? 'VIP (Honor Code)'
-												: '$10 CAD Paid'}
+											{member.membership_type === 'life'
+												? 'Life ($100 CAD)'
+												: member.membership_fee_status === 'on_hold'
+													? 'General ($10/yr) — On Hold'
+													: 'General ($10/yr)'}
 										</span>
+										{#if member.card_last4}
+											<span class="text-slate-400">
+												• {member.card_brand || 'Card'} •••• {member.card_last4}
+												{#if member.card_exp_month && member.card_exp_year}
+													(Exp {String(member.card_exp_month).padStart(2, '0')}/{member.card_exp_year})
+												{/if}
+											</span>
+										{/if}
 										{#if member.membership_expires_at}
 											<span class="text-slate-400">• Expires {member.membership_expires_at.slice(0, 10)}</span>
 										{/if}

@@ -13,11 +13,19 @@ import {
 } from '$lib/server/email';
 import { validateMembershipSubmission } from '$lib/server/spamFilter';
 import { checkRegistrationRateLimit } from '$lib/server/rateLimit';
-import { getOrFetchLocationId, getSquareConfig, processSquarePayment } from '$lib/server/square';
 import {
-	ANNUAL_MEMBERSHIP_FEE_CAD,
+	createSquareCardOnFile,
+	createSquareCustomer,
+	getOrFetchLocationId,
+	getSquareConfig,
+	processSquarePayment
+} from '$lib/server/square';
+import {
 	calculateAnnualExpiryIso,
-	validateHonorCode
+	GENERAL_MEMBERSHIP_FEE_CAD,
+	LIFE_EXCLUSIVE_BENEFITS,
+	LIFE_MEMBERSHIP_FEE_CAD,
+	SHARED_MEMBERSHIP_BENEFITS
 } from '$lib/server/membership';
 
 export const load: PageServerLoad = async ({ platform, url }) => {
@@ -32,7 +40,10 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 
 	return {
 		submissionToken,
-		membershipFeeCAD: ANNUAL_MEMBERSHIP_FEE_CAD,
+		lifeFeeCAD: LIFE_MEMBERSHIP_FEE_CAD,
+		generalFeeCAD: GENERAL_MEMBERSHIP_FEE_CAD,
+		sharedBenefits: [...SHARED_MEMBERSHIP_BENEFITS],
+		lifeExclusiveBenefits: [...LIFE_EXCLUSIVE_BENEFITS],
 		square: {
 			applicationId: square.applicationId,
 			locationId: resolvedLocationId,
@@ -76,11 +87,9 @@ export const actions: Actions = {
 		const honeypot = formData.get('contact_preferred_website')?.toString().trim();
 		const submissionStart = formData.get('_submission_start')?.toString().trim();
 
-		const rawOption = formData.get('paymentOption')?.toString().trim();
-		const paymentOption: 'square' | 'honor_code' =
-			rawOption === 'honor_code' ? 'honor_code' : 'square';
+		const rawPlan = formData.get('membershipPlan')?.toString().trim();
+		const membershipPlan: 'life' | 'general' = rawPlan === 'life' ? 'life' : 'general';
 		const paymentToken = formData.get('payment_token')?.toString().trim() || '';
-		const honorCode = formData.get('honorCode')?.toString().trim() || '';
 
 		const values = {
 			fullName: fullName || '',
@@ -90,7 +99,7 @@ export const actions: Actions = {
 			city: city || '',
 			province: province || 'BC',
 			bio: bio || '',
-			paymentOption
+			membershipPlan
 		};
 
 		// 2. Validate against spam payloads, HTML tags, JavaScript code, URLs, and bot traps
@@ -134,60 +143,86 @@ export const actions: Actions = {
 			});
 		}
 
-		// 3. Process Membership Fee ($10 CAD/year via Square) OR VIP Honor Code Waiver
+		if (!paymentToken) {
+			return fail(400, {
+				error: 'Please enter your payment card details before submitting your membership application.',
+				values
+			});
+		}
+
+		// 3. Process Square payment (Life $100 one-time OR General $10/yr with Card on File)
 		const now = new Date();
 		const nowIso = now.toISOString();
+		const amountCAD =
+			membershipPlan === 'life' ? LIFE_MEMBERSHIP_FEE_CAD : GENERAL_MEMBERSHIP_FEE_CAD;
 
-		let membershipType: 'regular' | 'vip' = 'regular';
-		let membershipFeeStatus: 'paid' | 'waived_vip' = 'paid';
 		let membershipExpiresAt: string | null = null;
 		let squarePaymentId: string | null = null;
 		let squareReceiptUrl: string | null = null;
+		let squareCustomerId: string | null = null;
+		let squareCardId: string | null = null;
+		let cardBrand: string | null = null;
+		let cardLast4: string | null = null;
+		let cardExpMonth: number | null = null;
+		let cardExpYear: number | null = null;
 
-		if (paymentOption === 'honor_code') {
-			const honorResult = validateHonorCode(honorCode, platform);
-			if (!honorResult.valid) {
-				return fail(400, {
-					error: honorResult.reason || 'Invalid VIP Honor Code.',
-					values
-				});
-			}
-			membershipType = 'vip';
-			membershipFeeStatus = 'waived_vip';
-			membershipExpiresAt = null;
-		} else {
-			if (!paymentToken) {
-				return fail(400, {
-					error:
-						'Please complete the $10 CAD card payment details before submitting, or enter a valid VIP Honor Code.',
-					values
-				});
-			}
-
-			try {
+		try {
+			if (membershipPlan === 'life') {
 				const paymentResult = await processSquarePayment({
 					platform,
 					sourceId: paymentToken,
-					amountCAD: ANNUAL_MEMBERSHIP_FEE_CAD,
+					amountCAD: LIFE_MEMBERSHIP_FEE_CAD,
 					donorName: fullName,
 					email,
-					note: `CANFACS Annual Membership ($${ANNUAL_MEMBERSHIP_FEE_CAD} CAD) - ${fullName}`,
-					referenceId: `membership:${email.slice(0, 28)}`,
-					idempotencyKey: `mem_${crypto.randomUUID()}`
+					note: `CANFACS Life Membership ($${LIFE_MEMBERSHIP_FEE_CAD} CAD) - ${fullName}`,
+					referenceId: `membership:life:${email.slice(0, 23)}`,
+					idempotencyKey: `life_${crypto.randomUUID()}`
 				});
-
 				squarePaymentId = paymentResult.paymentId;
 				squareReceiptUrl = paymentResult.receiptUrl || null;
-				membershipType = 'regular';
-				membershipFeeStatus = 'paid';
-				membershipExpiresAt = calculateAnnualExpiryIso(now);
-			} catch (err: any) {
-				console.error('Square membership payment processing error:', err);
-				return fail(400, {
-					error: `Payment failed: ${err?.message || 'Unable to process card payment. Please verify your card details or use a valid VIP Honor Code.'}`,
-					values
+				membershipExpiresAt = null;
+			} else {
+				const customer = await createSquareCustomer({
+					platform,
+					fullName,
+					email,
+					phone
 				});
+				squareCustomerId = customer.customerId;
+
+				const savedCard = await createSquareCardOnFile({
+					platform,
+					sourceId: paymentToken,
+					customerId: squareCustomerId,
+					cardholderName: fullName
+				});
+				squareCardId = savedCard.cardId;
+				cardBrand = savedCard.cardBrand;
+				cardLast4 = savedCard.last4;
+				cardExpMonth = savedCard.expMonth;
+				cardExpYear = savedCard.expYear;
+
+				const paymentResult = await processSquarePayment({
+					platform,
+					sourceId: squareCardId,
+					customerId: squareCustomerId,
+					amountCAD: GENERAL_MEMBERSHIP_FEE_CAD,
+					donorName: fullName,
+					email,
+					note: `CANFACS General Membership ($${GENERAL_MEMBERSHIP_FEE_CAD} CAD/yr) - ${fullName}`,
+					referenceId: `membership:gen:${email.slice(0, 24)}`,
+					idempotencyKey: `gen_${crypto.randomUUID()}`
+				});
+				squarePaymentId = paymentResult.paymentId;
+				squareReceiptUrl = paymentResult.receiptUrl || null;
+				membershipExpiresAt = calculateAnnualExpiryIso(now);
 			}
+		} catch (err: any) {
+			console.error('Square membership payment processing error:', err);
+			return fail(400, {
+				error: `Payment failed: ${err?.message || 'Unable to process card payment. Please verify your card details and try again.'}`,
+				values
+			});
 		}
 
 		// 4. Create member and membership payment audit record
@@ -199,19 +234,26 @@ export const actions: Actions = {
 			city: city || null,
 			province: province || null,
 			bio: bio || null,
-			membership_type: membershipType,
-			membership_fee_status: membershipFeeStatus,
+			membership_type: membershipPlan,
+			membership_fee_status: 'paid',
 			membership_paid_at: nowIso,
 			membership_expires_at: membershipExpiresAt,
 			square_payment_id: squarePaymentId,
-			square_receipt_url: squareReceiptUrl
+			square_receipt_url: squareReceiptUrl,
+			square_customer_id: squareCustomerId,
+			square_card_id: squareCardId,
+			card_brand: cardBrand,
+			card_last4: cardLast4,
+			card_exp_month: cardExpMonth,
+			card_exp_year: cardExpYear,
+			auto_renew: membershipPlan === 'general' ? 1 : 0
 		});
 
 		await createMembershipPayment(db, {
 			member_id: newMember.id,
-			amount: paymentOption === 'honor_code' ? 0 : ANNUAL_MEMBERSHIP_FEE_CAD,
+			amount: amountCAD,
 			currency: 'CAD',
-			payment_method: paymentOption === 'honor_code' ? 'honor_code' : 'square',
+			payment_method: membershipPlan === 'life' ? 'square_life' : 'square_subscription',
 			square_payment_id: squarePaymentId,
 			receipt_url: squareReceiptUrl,
 			period_start: nowIso,
@@ -249,14 +291,17 @@ export const actions: Actions = {
 
 		return {
 			success: true,
-			membershipType,
+			membershipType: membershipPlan,
+			amountCAD,
 			paymentId: squarePaymentId,
 			receiptUrl: squareReceiptUrl,
 			membershipExpiresAt,
+			cardLast4,
+			cardBrand,
 			message:
-				membershipType === 'vip'
-					? 'Your VIP membership application (Honor Code verified) has been submitted! An administrator will review your application and provide login credentials upon approval.'
-					: `Your $${ANNUAL_MEMBERSHIP_FEE_CAD} CAD annual membership payment has been processed and your application is submitted! An administrator will review your application and provide login credentials upon approval.`
+				membershipPlan === 'life'
+					? `Your $${LIFE_MEMBERSHIP_FEE_CAD} CAD Life Membership payment has been processed and your application is submitted! An administrator will review your application and provide login credentials upon approval.`
+					: `Your $${GENERAL_MEMBERSHIP_FEE_CAD} CAD/year General Membership subscription has been activated and your application is submitted! An administrator will review your application and provide login credentials upon approval.`
 		};
 	}
 };

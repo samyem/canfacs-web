@@ -10,6 +10,8 @@ declare global {
 				avatarUrl?: string | null;
 				role: 'admin' | 'bod' | 'member' | 'partner' | string;
 				status: 'pending' | 'approved' | 'denied';
+				membershipType?: string;
+				membershipFeeStatus?: string;
 			} | null;
 			db?: any;
 		}
@@ -25,8 +27,7 @@ declare global {
 				SQUARE_ACCESS_TOKEN?: string;
 				SQUARE_LOCATION_ID?: string;
 				SQUARE_ENVIRONMENT?: 'production' | 'sandbox';
-				MEMBERSHIP_HONOR_CODES?: string;
-				VIP_HONOR_CODE?: string;
+				CRON_SECRET?: string;
 				CLOUDFLARE_API_TOKEN?: string;
 				CLOUDFLARE_ACCOUNT_ID?: string;
 				CLOUDFLARE_FROM_EMAIL?: string;

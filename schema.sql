@@ -32,6 +32,15 @@ CREATE TABLE IF NOT EXISTS members (
     membership_expires_at TEXT,
     square_payment_id TEXT,
     square_receipt_url TEXT,
+    square_customer_id TEXT,
+    square_card_id TEXT,
+    card_brand TEXT,
+    card_last4 TEXT,
+    card_exp_month INTEGER,
+    card_exp_year INTEGER,
+    auto_renew INTEGER NOT NULL DEFAULT 1,
+    renewal_reminder_sent_at TEXT,
+    card_expiry_alert_sent_at TEXT,
     created_at TEXT NOT NULL,
     approved_at TEXT
 );

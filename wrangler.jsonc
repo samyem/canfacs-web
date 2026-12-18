@@ -3,7 +3,10 @@
 	"name": "canfacs-web",
 	"compatibility_date": "2026-08-08",
 	"compatibility_flags": ["nodejs_als", "nodejs_compat"],
-	"main": ".svelte-kit/cloudflare/_worker.js",
+	"main": "worker.js",
+	"triggers": {
+		"crons": ["0 14 * * *"]
+	},
 	"assets": {
 		"binding": "ASSETS",
 		"directory": ".svelte-kit/cloudflare"
