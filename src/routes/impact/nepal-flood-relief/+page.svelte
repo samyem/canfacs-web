@@ -3,6 +3,7 @@
 	import { onMount, tick } from 'svelte';
 	import { SITE_INFO } from '$lib/data/siteData';
 	import ShareButtons from '$lib/components/ShareButtons.svelte';
+	import { SQUARE_DARK_CARD_STYLE } from '$lib/squareStyle';
 
 	let { data, form } = $props();
 
@@ -66,32 +67,8 @@
 			await tick();
 			const cardContainer = document.getElementById('card-container');
 			if (cardContainer && !squareCard) {
-				const card = await payments.card();
+				const card = await payments.card({ style: SQUARE_DARK_CARD_STYLE });
 				await card.attach('#card-container');
-				await card.configure({
-					style: {
-						input: {
-							color: '#f8fafc',
-							fontFamily: 'sans-serif',
-							fontSize: '14px',
-							backgroundColor: '#020617'
-						},
-						'input::placeholder': {
-							color: '#64748b'
-						},
-						'.input-container': {
-							borderColor: '#334155',
-							borderWidth: '1px',
-							borderRadius: '12px'
-						},
-						'.input-container.is-focus': {
-							borderColor: '#ef4444'
-						},
-						'.input-container.is-error': {
-							borderColor: '#f87171'
-						}
-					}
-				});
 				squareCard = card;
 				isSquareInitialized = true;
 			}
@@ -656,6 +633,7 @@
 									<!-- Square Web Payments SDK Card container -->
 									<div
 										id="card-container"
+										style="color-scheme: dark;"
 										class="min-h-[90px] rounded-xl bg-slate-950 border border-slate-800 p-2"
 									></div>
 

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { SITE_INFO } from '$lib/data/siteData';
+	import { SQUARE_DARK_CARD_STYLE } from '$lib/squareStyle';
 
 	let { data, form } = $props();
 
@@ -60,32 +61,8 @@
 			await tick();
 			const cardContainer = document.getElementById('membership-card-container');
 			if (cardContainer && !squareCard) {
-				const card = await payments.card();
+				const card = await payments.card({ style: SQUARE_DARK_CARD_STYLE });
 				await card.attach('#membership-card-container');
-				await card.configure({
-					style: {
-						input: {
-							color: '#f8fafc',
-							fontFamily: 'sans-serif',
-							fontSize: '14px',
-							backgroundColor: '#020617'
-						},
-						'input::placeholder': {
-							color: '#64748b'
-						},
-						'.input-container': {
-							borderColor: '#334155',
-							borderWidth: '1px',
-							borderRadius: '12px'
-						},
-						'.input-container.is-focus': {
-							borderColor: '#ef4444'
-						},
-						'.input-container.is-error': {
-							borderColor: '#f87171'
-						}
-					}
-				});
 				squareCard = card;
 				isSquareInitialized = true;
 			}
@@ -643,6 +620,7 @@
 									</div>
 									<div
 										id="membership-card-container"
+										style="color-scheme: dark;"
 										class="min-h-[96px] rounded-xl border border-slate-800 bg-slate-950 p-3"
 									></div>
 									{#if !isSquareInitialized && !squareInitError}
