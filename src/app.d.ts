@@ -23,11 +23,18 @@ declare global {
 				REGISTRATION_RATE_LIMITER?: {
 					limit(options: { key: string }): Promise<{ success: boolean }>;
 				};
+				LOGIN_RATE_LIMITER?: {
+					limit(options: { key: string }): Promise<{ success: boolean }>;
+				};
+				SESSION_SECRET?: string;
 				SQUARE_APPLICATION_ID?: string;
 				SQUARE_ACCESS_TOKEN?: string;
 				SQUARE_LOCATION_ID?: string;
 				SQUARE_ENVIRONMENT?: 'production' | 'sandbox';
+				SQUARE_WEBHOOK_SIGNATURE_KEY?: string;
+				SQUARE_WEBHOOK_NOTIFICATION_URL?: string;
 				CRON_SECRET?: string;
+				DEV_ADMIN_PASSWORD?: string;
 				CLOUDFLARE_API_TOKEN?: string;
 				CLOUDFLARE_ACCOUNT_ID?: string;
 				CLOUDFLARE_FROM_EMAIL?: string;

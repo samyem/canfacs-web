@@ -1,7 +1,17 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { getDb, getMemberByEmail } from '$lib/server/db';
-import { createSessionToken, verifyPassword } from '$lib/server/auth';
+import {
+	DISABLED_LOGIN_EMAILS,
+	createServerSession,
+	getDb,
+	getMemberByEmail,
+	updateMemberPasswordHash
+} from '$lib/server/db';
+import { hashPassword, needsPasswordRehash, verifyPassword } from '$lib/server/auth';
+import { checkLoginRateLimit } from '$lib/server/rateLimit';
+
+const INVALID_CREDENTIALS_ERROR =
+	'Invalid email or password, or your account is not currently active.';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	if (locals.user) {
@@ -16,8 +26,19 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	} else if (errorParam === 'google_cancelled') {
 		error = 'Google Sign-In was cancelled.';
 	} else if (errorParam === 'account_denied') {
-		error = 'Your account application has been reviewed and declined.';
-	} else if (errorParam === 'invalid_state' || errorParam === 'token_exchange_failed' || errorParam === 'user_info_failed') {
+		error = 'Your account is not active or has been declined. Please contact CANFACS admin.';
+	} else if (errorParam === 'account_pending') {
+		error =
+			'Your membership application is currently pending administrator approval. You will be notified once approved.';
+	} else if (errorParam === 'google_login_disabled') {
+		error = 'Google Sign-In is disabled for this account. Please sign in with email and password.';
+	} else if (errorParam === 'email_not_verified') {
+		error = 'Your Google account email address must be verified before signing in.';
+	} else if (
+		errorParam === 'invalid_state' ||
+		errorParam === 'token_exchange_failed' ||
+		errorParam === 'user_info_failed'
+	) {
 		error = 'Unable to complete Google authentication. Please try again or use email.';
 	}
 
@@ -25,51 +46,58 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies, platform }) => {
+	default: async ({ request, cookies, platform, locals, url, getClientAddress }) => {
 		const formData = await request.formData();
-		const email = formData.get('email')?.toString().trim();
+		const email = formData.get('email')?.toString().trim().toLowerCase();
 		const password = formData.get('password')?.toString();
 
 		if (!email || !password) {
 			return fail(400, { error: 'Please provide both email and password.' });
 		}
 
-		const db = getDb(platform);
-		const member = await getMemberByEmail(db, email);
-
-		if (!member) {
-			return fail(400, { error: 'No account found with this email address.' });
-		}
-
-		if (member.status === 'pending') {
-			return fail(400, {
-				error: 'Your membership application is currently pending administrator approval. Once approved, login credentials will be activated.'
+		const rateLimit = await checkLoginRateLimit(
+			{ request, platform, getClientAddress },
+			email
+		);
+		if (!rateLimit.allowed) {
+			return fail(429, {
+				error: `Too many login attempts. Please wait ${rateLimit.retryAfterSeconds || 60} seconds before trying again.`
 			});
 		}
 
-		if (member.status === 'denied') {
-			return fail(400, { error: 'Your membership application has been reviewed and declined.' });
+		if (DISABLED_LOGIN_EMAILS.has(email)) {
+			return fail(401, { error: INVALID_CREDENTIALS_ERROR });
 		}
 
-		if (!member.password_hash) {
-			return fail(400, { error: 'Password has not been set for this account. Please contact CANFACS admin.' });
+		const db = getDb(platform, locals);
+		const member = await getMemberByEmail(db, email);
+
+		// Uniform error response prevents account enumeration and status oracle attacks
+		if (!member || member.status !== 'approved' || !member.password_hash) {
+			return fail(401, { error: INVALID_CREDENTIALS_ERROR });
 		}
 
 		const isValid = await verifyPassword(password, member.password_hash);
 		if (!isValid) {
-			return fail(400, { error: 'Incorrect email or password.' });
+			return fail(401, { error: INVALID_CREDENTIALS_ERROR });
 		}
 
-		const sessionToken = createSessionToken({
-			id: member.id,
-			email: member.email,
-			fullName: member.full_name,
-			role: member.role
-		});
+		// Transparently upgrade legacy SHA-256 hashes to salted PBKDF2-HMAC-SHA256
+		if (needsPasswordRehash(member.password_hash)) {
+			try {
+				const upgradedHash = await hashPassword(password);
+				await updateMemberPasswordHash(db, member.id, upgradedHash);
+			} catch (err) {
+				console.warn('Non-blocking password rehash upgrade error:', err);
+			}
+		}
 
-		cookies.set('canfacs_session', sessionToken, {
+		const { token } = await createServerSession(db, member.id);
+
+		cookies.set('canfacs_session', token, {
 			path: '/',
 			httpOnly: true,
+			secure: url.protocol === 'https:',
 			sameSite: 'lax',
 			maxAge: 60 * 60 * 24 * 7 // 7 days
 		});

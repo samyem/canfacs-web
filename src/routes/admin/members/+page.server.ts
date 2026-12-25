@@ -1,14 +1,19 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import {
+	ALLOWED_MEMBER_ROLES,
 	getAllMembers,
 	getDb,
+	getMemberById,
 	updateMemberStatus,
 	updateMemberRole,
+	updateMemberPasswordHash,
 	getOrganizationalRoles,
 	getAllMemberOrganizationalRoles,
 	assignMemberOrganizationalRole,
 	removeMemberOrganizationalRole,
+	revokeAllMemberSessions,
+	sanitizeMemberForClient,
 	softDeleteMember,
 	permanentlyDeleteMember,
 	restoreMember,
@@ -31,7 +36,7 @@ export const load: PageServerLoad = async ({ locals, platform }) => {
 		members: members.map((m) => {
 			const activeAssignment = memberOrgRoles.find((mor) => mor.member_id === m.id && (mor.is_active === 1 || mor.is_active === true));
 			return {
-				...m,
+				...sanitizeMemberForClient(m),
 				organizational_role: activeAssignment?.title || m.organizational_role || null,
 				org_role_id: activeAssignment?.role_id || null,
 				org_category: activeAssignment?.category || null,
@@ -90,8 +95,13 @@ export const actions: Actions = {
 			return fail(400, { error: 'Missing member ID' });
 		}
 
+		if (locals.user.id === memberId) {
+			return fail(400, { error: 'You cannot deny your own administrator account.' });
+		}
+
 		const db = getDb(platform, locals);
 		await updateMemberStatus(db, memberId, 'denied');
+		await revokeAllMemberSessions(db, memberId);
 
 		return {
 			success: true,
@@ -118,6 +128,7 @@ export const actions: Actions = {
 
 		const db = getDb(platform, locals);
 		await unapproveMember(db, memberId);
+		await revokeAllMemberSessions(db, memberId);
 
 		return {
 			success: true,
@@ -144,6 +155,7 @@ export const actions: Actions = {
 
 		const db = getDb(platform, locals);
 		await softDeleteMember(db, memberId);
+		await revokeAllMemberSessions(db, memberId);
 
 		return {
 			success: true,
@@ -159,11 +171,15 @@ export const actions: Actions = {
 		const formData = await request.formData();
 		const memberId = formData.get('memberId')?.toString();
 		const memberEmail = formData.get('memberEmail')?.toString();
-		const targetStatus = (formData.get('targetStatus')?.toString() || 'approved') as 'approved' | 'pending';
+		const rawTargetStatus = formData.get('targetStatus')?.toString() || 'approved';
 
 		if (!memberId) {
 			return fail(400, { error: 'Missing member ID' });
 		}
+		if (rawTargetStatus !== 'approved' && rawTargetStatus !== 'pending') {
+			return fail(400, { error: 'Invalid target status.' });
+		}
+		const targetStatus: 'approved' | 'pending' = rawTargetStatus;
 
 		const db = getDb(platform, locals);
 		await restoreMember(db, memberId, targetStatus);
@@ -192,6 +208,7 @@ export const actions: Actions = {
 		}
 
 		const db = getDb(platform, locals);
+		await revokeAllMemberSessions(db, memberId);
 		await permanentlyDeleteMember(db, memberId);
 
 		return {
@@ -207,11 +224,14 @@ export const actions: Actions = {
 
 		const formData = await request.formData();
 		const memberId = formData.get('memberId')?.toString();
-		const newRole = formData.get('role')?.toString() as 'member' | 'admin';
+		const newRole = formData.get('role')?.toString();
 		const memberEmail = formData.get('memberEmail')?.toString();
 
 		if (!memberId || !newRole) {
 			return fail(400, { error: 'Missing member ID or role' });
+		}
+		if (!ALLOWED_MEMBER_ROLES.has(newRole)) {
+			return fail(400, { error: 'Invalid member role specified.' });
 		}
 
 		if (locals.user.id === memberId && newRole !== 'admin') {
@@ -220,6 +240,9 @@ export const actions: Actions = {
 
 		const db = getDb(platform, locals);
 		await updateMemberRole(db, memberId, newRole);
+		if (locals.user.id !== memberId) {
+			await revokeAllMemberSessions(db, memberId);
+		}
 
 		return {
 			success: true,
@@ -234,32 +257,35 @@ export const actions: Actions = {
 
 		const formData = await request.formData();
 		const memberId = formData.get('memberId')?.toString();
-		const memberEmail = formData.get('memberEmail')?.toString();
-		const memberName = formData.get('memberName')?.toString() || 'Member';
 		const customPassword = formData.get('customPassword')?.toString()?.trim();
 
-		if (!memberId || !memberEmail) {
-			return fail(400, { error: 'Missing member ID or email' });
+		if (!memberId) {
+			return fail(400, { error: 'Missing member ID' });
+		}
+
+		const db = getDb(platform, locals);
+		const targetMember = await getMemberById(db, memberId);
+		if (!targetMember) {
+			return fail(404, { error: 'Target member not found.' });
+		}
+		if (targetMember.status !== 'approved') {
+			return fail(400, {
+				error: 'Only approved members can have their password reset. Approve the member first.'
+			});
 		}
 
 		const tempPassword = customPassword || generateTempPassword();
 		const passwordHash = await hashPassword(tempPassword);
-		const db = getDb(platform, locals);
 
-		if (db) {
-			await db.prepare(`
-				UPDATE members
-				SET password_hash = ?, status = 'approved'
-				WHERE id = ?
-			`).bind(passwordHash, memberId).run();
-		}
+		await updateMemberPasswordHash(db, memberId, passwordHash);
+		await revokeAllMemberSessions(db, memberId);
 
-		// Dispatch branded email notification to member
+		// Dispatch branded email notification to the authoritative email stored in D1
 		const origin = url.origin || 'https://canfacs.org';
 		const emailResult = await sendPasswordResetEmail(
 			{
-				to: memberEmail,
-				recipientName: memberName,
+				to: targetMember.email,
+				recipientName: targetMember.full_name || 'Member',
 				tempPassword,
 				loginUrl: `${origin}/login`
 			},
@@ -274,9 +300,9 @@ export const actions: Actions = {
 		return {
 			success: true,
 			approvedId: memberId,
-			approvedEmail: memberEmail,
+			approvedEmail: targetMember.email,
 			generatedPassword: tempPassword,
-			message: `Password for ${memberEmail} reset successfully ${emailNotice}.`
+			message: `Password for ${targetMember.email} reset successfully ${emailNotice}.`
 		};
 	},
 
@@ -311,6 +337,12 @@ export const actions: Actions = {
 		const google_login_enabled = data.get('google_login_enabled') === '1' ? 1 : 0;
 		const avatar_url = data.get('avatar_url')?.toString();
 		const role = data.get('role')?.toString();
+		if (role && !ALLOWED_MEMBER_ROLES.has(role)) {
+			return fail(400, { error: 'Invalid member role specified.' });
+		}
+		if (role && locals.user.id === memberId && role !== 'admin') {
+			return fail(400, { error: 'You cannot remove your own admin privileges.' });
+		}
 		const display_order_raw = data.get('display_order')?.toString();
 		const display_order = display_order_raw !== undefined && display_order_raw !== '' ? Number(display_order_raw) : undefined;
 
@@ -352,6 +384,11 @@ export const actions: Actions = {
 			...(display_order !== undefined && !isNaN(display_order) ? { display_order } : {}),
 			...(role ? { role } : {})
 		});
+
+		// Revoke active sessions if an admin changed another member's role
+		if (role && locals.user.id !== memberId) {
+			await revokeAllMemberSessions(db, memberId);
+		}
 
 		// Sync relational role assignment in both D1 and in-memory store
 		await syncMemberOrganizationalRole(
@@ -462,7 +499,10 @@ export const actions: Actions = {
 		const email = data.get('email')?.toString().trim().toLowerCase();
 		const full_name = data.get('full_name')?.toString().trim();
 		const salutation = data.get('salutation')?.toString().trim() || null;
-		const role = (data.get('role')?.toString() || 'member') as any;
+		const role = (data.get('role')?.toString() || 'member').trim();
+		if (!ALLOWED_MEMBER_ROLES.has(role)) {
+			return fail(400, { error: 'Invalid member role specified.' });
+		}
 		const org_role_id = data.get('org_role_id')?.toString() || null;
 		const profession = data.get('profession')?.toString().trim() || null;
 		const phone = data.get('phone')?.toString().trim() || null;

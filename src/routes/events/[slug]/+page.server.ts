@@ -7,10 +7,16 @@ export const load: PageServerLoad = async ({ params, platform, locals, setHeader
 	const db = getDb(platform, locals);
 	const slug = params.slug.toLowerCase().trim();
 
-	setHeaders({
-		'cache-control': 'public, max-age=300, stale-while-revalidate=86400',
-		vary: 'Accept-Encoding'
-	});
+	if (!locals.user) {
+		setHeaders({
+			'cache-control': 'public, max-age=300, stale-while-revalidate=86400',
+			vary: 'Accept-Encoding'
+		});
+	} else {
+		setHeaders({
+			'cache-control': 'private, no-cache, no-store, must-revalidate'
+		});
+	}
 
 	try {
 		const evt = await getEventBySlug(db, slug);

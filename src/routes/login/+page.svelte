@@ -75,7 +75,7 @@
 						name="email"
 						type="email"
 						required
-						placeholder="info@canfacs.org"
+						placeholder="you@example.com"
 						class="w-full px-4 py-3.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-sm focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500 transition-colors"
 					/>
 				</div>

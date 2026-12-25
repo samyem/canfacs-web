@@ -1,6 +1,10 @@
 import type { Handle } from '@sveltejs/kit';
-import { parseSessionToken } from '$lib/server/auth';
-import { getDb, getMemberById } from '$lib/server/db';
+import {
+	DISABLED_LOGIN_EMAILS,
+	getDb,
+	getMemberById,
+	validateServerSession
+} from '$lib/server/db';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const rawDb = event.platform?.env?.DB;
@@ -20,11 +24,15 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.user = null;
 
 	if (sessionCookie) {
-		const payload = parseSessionToken(sessionCookie);
-		if (payload && payload.id) {
-			const db = getDb(event.platform, event.locals);
-			const member = await getMemberById(db, payload.id);
-			if (member && member.status === 'approved') {
+		const db = getDb(event.platform, event.locals);
+		const session = await validateServerSession(db, sessionCookie);
+		if (session?.memberId) {
+			const member = await getMemberById(db, session.memberId);
+			if (
+				member &&
+				member.status === 'approved' &&
+				!DISABLED_LOGIN_EMAILS.has(member.email.toLowerCase().trim())
+			) {
 				event.locals.user = {
 					id: member.id,
 					email: member.email,
@@ -35,11 +43,21 @@ export const handle: Handle = async ({ event, resolve }) => {
 					membershipType: member.membership_type || 'general',
 					membershipFeeStatus: member.membership_fee_status || 'unpaid'
 				};
+			} else {
+				event.cookies.delete('canfacs_session', { path: '/' });
 			}
+		} else {
+			// Clear invalid, expired, revoked, or legacy unsigned cookies
+			event.cookies.delete('canfacs_session', { path: '/' });
 		}
 	}
 
 	const response = await resolve(event);
+
+	// Never allow Cloudflare or downstream proxies to publicly cache authenticated responses
+	if (event.locals.user || sessionCookie) {
+		response.headers.set('cache-control', 'private, no-cache, no-store, must-revalidate');
+	}
 
 	if (d1Session && typeof d1Session.getBookmark === 'function') {
 		try {
@@ -48,6 +66,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 				event.cookies.set('d1_bookmark', newBookmark, {
 					path: '/',
 					httpOnly: true,
+					secure: event.url.protocol === 'https:',
 					sameSite: 'lax',
 					maxAge: 60 * 60 // 1 hour
 				});

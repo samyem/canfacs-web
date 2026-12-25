@@ -449,6 +449,7 @@
 				const file = files[i];
 				const formData = new FormData();
 				formData.append('file', file);
+				formData.append('purpose', 'email');
 
 				const res = await fetch('/api/attachments/upload', {
 					method: 'POST',

@@ -122,12 +122,14 @@
 								<span>Documents CMS</span>
 							</a>
 						{/if}
-						<a
-							href="/logout"
-							class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-red-600/80 hover:text-white transition-all"
-						>
-							Logout
-						</a>
+						<form method="POST" action="/logout" class="inline">
+							<button
+								type="submit"
+								class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-red-600/80 hover:text-white transition-all cursor-pointer"
+							>
+								Logout
+							</button>
+						</form>
 					</div>
 				{:else}
 					<a
@@ -240,13 +242,14 @@
 
 					<div class="pt-3 border-t border-slate-800 flex items-center justify-between px-4">
 						<span class="text-sm font-semibold text-slate-300">👤 {data.user.fullName}</span>
-						<a
-							href="/logout"
-							onclick={() => (isMobileMenuOpen = false)}
-							class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-red-600/80 text-white"
-						>
-							Logout
-						</a>
+						<form method="POST" action="/logout" onsubmit={() => (isMobileMenuOpen = false)}>
+							<button
+								type="submit"
+								class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-red-600/80 text-white cursor-pointer"
+							>
+								Logout
+							</button>
+						</form>
 					</div>
 				{:else}
 					<a

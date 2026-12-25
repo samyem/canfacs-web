@@ -71,8 +71,10 @@ var worker_default = {
       origin = new URL(req.url).origin;
     }
     await initialized;
+    const cookieHeader = req.headers.get("cookie") || "";
+    const hasAuthContext = cookieHeader.includes("canfacs_session=") || req.headers.has("authorization");
     let pragma = req.headers.get("cache-control") || "";
-    let res = !pragma.includes("no-cache") && await r2(req);
+    let res = !hasAuthContext && !pragma.includes("no-cache") && await r2(req);
     if (res) return res;
     let { pathname, search } = new URL(req.url);
     try {
@@ -117,7 +119,7 @@ var worker_default = {
       });
     }
     pragma = res.headers.get("cache-control") || "";
-    return pragma && res.status < 400 ? c(req, res, ctx) : res;
+    return !hasAuthContext && pragma && res.status < 400 ? c(req, res, ctx) : res;
   }
 };
 export {

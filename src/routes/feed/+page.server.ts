@@ -6,8 +6,11 @@ export const load: PageServerLoad = async ({ locals, platform }) => {
 	if (!locals.user) {
 		throw redirect(303, '/login');
 	}
+	if (locals.user.role !== 'admin' && locals.user.membershipFeeStatus === 'on_hold') {
+		throw redirect(303, '/membership/billing?notice=on_hold');
+	}
 
-	const db = getDb(platform);
+	const db = getDb(platform, locals);
 	const rawPosts = await getPosts(db, locals.user.id);
 
 	// Load comments for each post
@@ -30,6 +33,9 @@ export const load: PageServerLoad = async ({ locals, platform }) => {
 export const actions: Actions = {
 	createPost: async ({ request, locals, platform }) => {
 		if (!locals.user) return fail(401, { error: 'Unauthorized' });
+		if (locals.user.role !== 'admin' && locals.user.membershipFeeStatus === 'on_hold') {
+			return fail(403, { error: 'Your membership is currently on hold. Please update your billing card to post.' });
+		}
 
 		const formData = await request.formData();
 		const content = formData.get('content')?.toString().trim();
@@ -47,6 +53,9 @@ export const actions: Actions = {
 
 	toggleLike: async ({ request, locals, platform }) => {
 		if (!locals.user) return fail(401, { error: 'Unauthorized' });
+		if (locals.user.role !== 'admin' && locals.user.membershipFeeStatus === 'on_hold') {
+			return fail(403, { error: 'Your membership is currently on hold.' });
+		}
 
 		const formData = await request.formData();
 		const postId = formData.get('postId')?.toString();
@@ -61,6 +70,9 @@ export const actions: Actions = {
 
 	addComment: async ({ request, locals, platform }) => {
 		if (!locals.user) return fail(401, { error: 'Unauthorized' });
+		if (locals.user.role !== 'admin' && locals.user.membershipFeeStatus === 'on_hold') {
+			return fail(403, { error: 'Your membership is currently on hold.' });
+		}
 
 		const formData = await request.formData();
 		const postId = formData.get('postId')?.toString();
@@ -79,6 +91,9 @@ export const actions: Actions = {
 
 	reshare: async ({ request, locals, platform }) => {
 		if (!locals.user) return fail(401, { error: 'Unauthorized' });
+		if (locals.user.role !== 'admin' && locals.user.membershipFeeStatus === 'on_hold') {
+			return fail(403, { error: 'Your membership is currently on hold.' });
+		}
 
 		const formData = await request.formData();
 		const originalPostId = formData.get('originalPostId')?.toString();

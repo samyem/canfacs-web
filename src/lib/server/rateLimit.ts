@@ -152,3 +152,86 @@ export async function checkRegistrationRateLimit(
 export function resetRateLimitStore(): void {
 	memoryStore.clear();
 }
+
+/**
+ * Checks and increments login attempt rate limits by both client IP and normalized email.
+ * Protects /login against brute-force and credential-stuffing attacks.
+ */
+export async function checkLoginRateLimit(
+	event: {
+		request: Request;
+		platform?: App.Platform;
+		getClientAddress?: () => string;
+	},
+	email?: string,
+	options: RateLimitCheckOptions = {}
+): Promise<RateLimitResult> {
+	const maxIpRequests = options.maxRequests ?? 10;
+	const maxEmailRequests = Math.min(maxIpRequests, 5);
+	const windowSeconds = options.windowSeconds ?? 900; // 15 minutes
+	const windowMs = windowSeconds * 1000;
+	const clientIp = getClientIp(event);
+	const normalizedEmail = email ? email.trim().toLowerCase() : '';
+	const now = Date.now();
+
+	const cfLoginLimiter = event.platform?.env?.LOGIN_RATE_LIMITER;
+	if (cfLoginLimiter && typeof cfLoginLimiter.limit === 'function') {
+		try {
+			const ipOutcome = await cfLoginLimiter.limit({ key: `login:ip:${clientIp}` });
+			if (!ipOutcome.success) {
+				return {
+					allowed: false,
+					clientIp,
+					retryAfterSeconds: 60,
+					reason: 'Cloudflare edge rate limiter: too many login attempts from this IP'
+				};
+			}
+			if (normalizedEmail) {
+				const emailOutcome = await cfLoginLimiter.limit({ key: `login:email:${normalizedEmail}` });
+				if (!emailOutcome.success) {
+					return {
+						allowed: false,
+						clientIp,
+						retryAfterSeconds: 60,
+						reason: 'Cloudflare edge rate limiter: too many login attempts for this account'
+					};
+				}
+			}
+		} catch (cfErr) {
+			console.warn('[CANFACS] Cloudflare login rate limiter exception, falling back to local window:', cfErr);
+		}
+	}
+
+	cleanupStaleRecords(now, windowMs);
+
+	const keys: Array<{ key: string; limit: number }> = [{ key: `login:ip:${clientIp}`, limit: maxIpRequests }];
+	if (normalizedEmail) {
+		keys.push({ key: `login:email:${normalizedEmail}`, limit: maxEmailRequests });
+	}
+
+	for (const { key, limit } of keys) {
+		let record = memoryStore.get(key);
+		if (!record) {
+			record = { timestamps: [] };
+			memoryStore.set(key, record);
+		}
+		record.timestamps = record.timestamps.filter((t) => now - t < windowMs);
+		if (record.timestamps.length >= limit) {
+			const remainingMs = windowMs - (now - record.timestamps[0]);
+			const retryAfterSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
+			return {
+				allowed: false,
+				clientIp,
+				retryAfterSeconds,
+				reason: `Too many login attempts. Please wait ${retryAfterSeconds} seconds.`
+			};
+		}
+	}
+
+	for (const { key } of keys) {
+		const record = memoryStore.get(key)!;
+		record.timestamps.push(now);
+	}
+
+	return { allowed: true, clientIp };
+}

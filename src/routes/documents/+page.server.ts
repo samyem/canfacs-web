@@ -23,7 +23,7 @@ export const load: PageServerLoad = async ({ platform, locals, url, setHeaders }
 
 	const [documents, categories] = await Promise.all([
 		getPublishedDocuments(db, selectedCategory, searchQuery, userRole),
-		getDocumentCategories(db)
+		getDocumentCategories(db, userRole)
 	]);
 
 	// Parse attachments counts and stats

@@ -1,5 +1,37 @@
-import { hashPassword } from './auth';
-import { dev } from '$app/environment';
+import { generateOpaqueSessionToken, generateTempPassword, hashPassword, hashSessionToken } from './auth';
+
+export const ALLOWED_MEMBER_ROLES = new Set(['member', 'bod', 'advisory', 'partner', 'admin']);
+
+/**
+ * Shared society mailbox accounts that are strictly disabled from interactive user authentication.
+ * Society administrators authenticate via individual approved Google accounts.
+ */
+export const DISABLED_LOGIN_EMAILS = new Set(['info@canfacs.org']);
+
+export interface SessionRow {
+	id: string;
+	member_id: string;
+	expires_at: string;
+	created_at: string;
+	revoked_at: string | null;
+}
+
+/**
+ * Strips authentication credentials and sensitive payment gateway identifiers
+ * before sending member records to SvelteKit client/SSR payloads.
+ */
+export function sanitizeMemberForClient<T extends Partial<MemberRow>>(
+	member: T
+): Omit<T, 'password_hash' | 'square_customer_id' | 'square_card_id' | 'square_payment_id'> {
+	const {
+		password_hash: _ph,
+		square_customer_id: _sc,
+		square_card_id: _card,
+		square_payment_id: _pay,
+		...safe
+	} = member;
+	return safe;
+}
 
 export interface MemberRow {
 	id: string;
@@ -259,59 +291,41 @@ let memoryMemberOrgRoles: MemberOrganizationalRoleRow[] = [];
 let memoryDocuments: DocumentRow[] = [];
 let memoryEvents: EventRow[] = [];
 let memoryMembershipPayments: MembershipPaymentRow[] = [];
+let memorySessions: SessionRow[] = [];
 
-async function ensureDbDefaultAdmin(db: any) {
-	if (!dev) return;
-	try {
-		const adminEmail = 'info@canfacs.org';
-		const existing = await db.prepare(`SELECT id FROM members WHERE LOWER(email) = ?`).bind(adminEmail).first();
-		if (!existing) {
-			const adminHash = await hashPassword('CANFACS2026!2437');
-			await db.prepare(
-				`INSERT INTO members (id, email, password_hash, full_name, phone, profession, city, province, bio, status, role, created_at, approved_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-			).bind(
-				'admin-001',
-				adminEmail,
-				adminHash,
-				'CANFACS Executive Admin',
-				'604-555-0199',
-				'System Administrator',
-				'Vancouver',
-				'BC',
-				'Official Administrative Account for Canada-Nepal Friendship and Cultural Society.',
-				'approved',
-				'admin',
-				new Date().toISOString(),
-				new Date().toISOString()
-			).run();
-		}
-	} catch (e) {
-		console.warn('Failed to ensure default admin in D1:', e);
-	}
+function isTestRuntime(): boolean {
+	return (
+		typeof process !== 'undefined' &&
+		(process.env?.VITEST === 'true' || process.env?.NODE_ENV === 'test')
+	);
 }
 
 async function ensureLocalDefaultAdmin() {
 	if (localStoreInitialized) return;
 	localStoreInitialized = true;
-	const adminEmail = 'info@canfacs.org';
-	const adminHash = await hashPassword('CANFACS2026!2437');
-	
-	memoryMembers.push({
-		id: 'admin-001',
-		email: adminEmail,
-		password_hash: adminHash,
-		full_name: 'CANFACS Executive Admin',
-		phone: '604-555-0199',
-		profession: 'System Administrator',
-		city: 'Vancouver',
-		province: 'BC',
-		bio: 'Official Administrative Account for Canada-Nepal Friendship and Cultural Society.',
-		status: 'approved',
-		role: 'admin',
-		created_at: new Date().toISOString(),
-		approved_at: new Date().toISOString()
-	});
+
+	// Only seed a local in-memory mock admin account inside automated unit tests; never in D1 or production.
+	if (isTestRuntime()) {
+		const adminEmail = 'info@canfacs.org';
+		const devPassword = generateTempPassword(20);
+		const adminHash = await hashPassword(devPassword);
+
+		memoryMembers.push({
+			id: 'admin-001',
+			email: adminEmail,
+			password_hash: adminHash,
+			full_name: 'CANFACS Executive Admin',
+			phone: '604-555-0199',
+			profession: 'System Administrator',
+			city: 'Vancouver',
+			province: 'BC',
+			bio: 'Official Administrative Account for Canada-Nepal Friendship and Cultural Society.',
+			status: 'approved',
+			role: 'admin',
+			created_at: new Date().toISOString(),
+			approved_at: new Date().toISOString()
+		});
+	}
 
 	// Seed Board of Directors (BOD) Members grouped by name with collected emails
 	const bodSeedList: MemberRow[] = [
@@ -1173,11 +1187,7 @@ export async function getMemberByEmail(db: any, email: string): Promise<MemberRo
 	await ensureLocalDefaultAdmin();
 	const cleanEmail = email.toLowerCase().trim();
 	if (db) {
-		let res = await db.prepare(`SELECT * FROM members WHERE LOWER(email) = ?`).bind(cleanEmail).first();
-		if (!res && cleanEmail === 'info@canfacs.org' && dev) {
-			await ensureDbDefaultAdmin(db);
-			res = await db.prepare(`SELECT * FROM members WHERE LOWER(email) = ?`).bind(cleanEmail).first();
-		}
+		const res = await db.prepare(`SELECT * FROM members WHERE LOWER(email) = ?`).bind(cleanEmail).first();
 		return res as MemberRow | null;
 	}
 	return memoryMembers.find((m) => m.email.toLowerCase() === cleanEmail) || null;
@@ -1201,8 +1211,10 @@ export async function getAllMembers(
 	if (db) {
 		let query = `SELECT * FROM members`;
 		const conditions: string[] = [];
+		const params: any[] = [];
 		if (statusFilter) {
-			conditions.push(`status = '${statusFilter}'`);
+			conditions.push(`status = ?`);
+			params.push(statusFilter);
 		} else if (!includeDeleted) {
 			conditions.push(`status NOT IN ('deleted', 'denied')`);
 		}
@@ -1210,7 +1222,8 @@ export async function getAllMembers(
 			query += ` WHERE ` + conditions.join(' AND ');
 		}
 		query += ` ORDER BY created_at DESC`;
-		const res = await db.prepare(query).all();
+		const stmt = db.prepare(query);
+		const res = await (params.length > 0 ? stmt.bind(...params) : stmt).all();
 		return (res.results || []) as MemberRow[];
 	}
 	if (statusFilter) {
@@ -2801,7 +2814,6 @@ export async function removeMemberOrganizationalRole(db: any, assignmentId: stri
 }
 
 export interface TeamMemberView {
-	id: string;
 	name: string;
 	full_name: string;
 	salutation: string | null;
@@ -2915,7 +2927,6 @@ export async function getTeamLeadership(db: any): Promise<{
 		const region = m.province ? (m.city ? `${m.city}, ${m.province}` : m.province) : (m.city || null);
 
 		return {
-			id: m.id,
 			name: displayName,
 			full_name: m.full_name,
 			salutation: m.salutation || null,
@@ -3195,7 +3206,12 @@ export async function getDocumentBySlug(db: any, slug: string): Promise<Document
 		doc = memoryDocuments.find((d) => d.slug.toLowerCase() === cleanSlug) || null;
 	}
 
-	documentSlugCache.set(cleanSlug, { doc, timestamp: Date.now() });
+	// Only cache public published documents in Worker isolate memory to avoid stale RBAC decisions
+	if (doc && doc.status === 'published' && (doc.visibility || 'public') === 'public') {
+		documentSlugCache.set(cleanSlug, { doc, timestamp: Date.now() });
+	} else {
+		documentSlugCache.delete(cleanSlug);
+	}
 	return doc;
 }
 
@@ -3429,22 +3445,58 @@ export async function deleteDocument(db: any, id: string): Promise<void> {
 	invalidateDocumentsCache();
 }
 
-export async function getDocumentCategories(db: any): Promise<string[]> {
+export async function getDocumentCategories(db: any, userRole?: string | null): Promise<string[]> {
 	await ensureLocalDefaultAdmin();
+	let allowedVisibilities: string[] = ['public'];
+	if (userRole === 'admin') {
+		allowedVisibilities = ['public', 'members', 'bod', 'admin'];
+	} else if (userRole === 'bod') {
+		allowedVisibilities = ['public', 'members', 'bod'];
+	} else if (userRole === 'member') {
+		allowedVisibilities = ['public', 'members'];
+	}
+
 	if (db) {
 		await ensureDocumentsTable(db);
+		const placeholders = allowedVisibilities.map(() => '?').join(', ');
 		const res = await db
-			.prepare(`SELECT DISTINCT category FROM documents WHERE category IS NOT NULL AND status = 'published' ORDER BY category ASC`)
+			.prepare(
+				`SELECT DISTINCT category FROM documents WHERE category IS NOT NULL AND status = 'published' AND visibility IN (${placeholders}) ORDER BY category ASC`
+			)
+			.bind(...allowedVisibilities)
 			.all();
 		const cats = (res.results || []).map((r: any) => r.category).filter(Boolean);
 		return cats.length > 0 ? cats : ['Governance & Policies', 'Financials & Audits', 'Meeting Minutes', 'Publications & Articles', 'General'];
 	}
 
-	const set = new Set(memoryDocuments.filter((d) => d.status === 'published').map((d) => d.category));
+	const set = new Set(
+		memoryDocuments
+			.filter((d) => d.status === 'published' && allowedVisibilities.includes(d.visibility || 'public'))
+			.map((d) => d.category)
+	);
 	if (set.size === 0) {
 		return ['Governance & Policies', 'Financials & Audits', 'Meeting Minutes', 'Publications & Articles', 'General'];
 	}
 	return Array.from(set).sort();
+}
+
+export async function getDocumentsByAttachmentKey(db: any, key: string): Promise<DocumentRow[]> {
+	await ensureLocalDefaultAdmin();
+	const pattern = `%${key}%`;
+	if (db) {
+		await ensureDocumentsTable(db);
+		const res = await db
+			.prepare(`SELECT * FROM documents WHERE attachments LIKE ? OR content_html LIKE ?`)
+			.bind(pattern, pattern)
+			.all();
+		return (res.results || []) as DocumentRow[];
+	}
+
+	return memoryDocuments.filter(
+		(d) =>
+			(d.attachments && d.attachments.includes(key)) ||
+			(d.content_html && d.content_html.includes(key))
+	);
 }
 
 // ==========================================
@@ -3750,6 +3802,173 @@ export async function getGeneralMembersForRenewal(db: any): Promise<MemberRow[]>
 			m.status !== 'denied' &&
 			Boolean(m.membership_expires_at)
 	);
+}
+
+export async function updateMemberPasswordHash(
+	db: any,
+	memberId: string,
+	passwordHash: string
+): Promise<void> {
+	await ensureLocalDefaultAdmin();
+	if (db) {
+		await db
+			.prepare(`UPDATE members SET password_hash = ? WHERE id = ?`)
+			.bind(passwordHash, memberId)
+			.run();
+	} else {
+		const idx = memoryMembers.findIndex((m) => m.id === memberId);
+		if (idx !== -1) {
+			memoryMembers[idx].password_hash = passwordHash;
+		}
+	}
+}
+
+// ==========================================
+// SERVER-SIDE OPAQUE SESSION STORE (AUTH-01 / AUTH-11)
+// ==========================================
+
+const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+export async function ensureSessionsTable(db: any) {
+	if (!db) return;
+	try {
+		await db
+			.prepare(
+				`CREATE TABLE IF NOT EXISTS sessions (
+					id TEXT PRIMARY KEY,
+					member_id TEXT NOT NULL,
+					expires_at TEXT NOT NULL,
+					created_at TEXT NOT NULL,
+					revoked_at TEXT,
+					FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+				);`
+			)
+			.run();
+		await db.prepare(`CREATE INDEX IF NOT EXISTS idx_sessions_member_id ON sessions(member_id);`).run();
+		await db.prepare(`CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);`).run();
+	} catch (e) {
+		console.warn('Failed to ensure sessions table in D1:', e);
+	}
+}
+
+/**
+ * Creates a cryptographically random server-side opaque session and returns the raw cookie token.
+ * Only the SHA-256 hash of the token is stored in D1.
+ */
+export async function createServerSession(
+	db: any,
+	memberId: string,
+	ttlMs: number = SESSION_DURATION_MS
+): Promise<{ token: string; expiresAt: string }> {
+	const rawToken = generateOpaqueSessionToken();
+	const tokenHash = await hashSessionToken(rawToken);
+	const now = new Date();
+	const createdAt = now.toISOString();
+	const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
+
+	if (db) {
+		await ensureSessionsTable(db);
+		await db
+			.prepare(
+				`INSERT INTO sessions (id, member_id, expires_at, created_at, revoked_at)
+				 VALUES (?, ?, ?, ?, NULL)`
+			)
+			.bind(tokenHash, memberId, expiresAt, createdAt)
+			.run();
+	} else {
+		memorySessions.push({
+			id: tokenHash,
+			member_id: memberId,
+			expires_at: expiresAt,
+			created_at: createdAt,
+			revoked_at: null
+		});
+	}
+
+	return { token: rawToken, expiresAt };
+}
+
+/**
+ * Validates an opaque session cookie token against the server-side sessions table.
+ * Returns the associated memberId if valid, unexpired, and unrevoked; otherwise null.
+ */
+export async function validateServerSession(
+	db: any,
+	rawToken: string
+): Promise<{ memberId: string } | null> {
+	if (!rawToken || typeof rawToken !== 'string' || rawToken.length < 32) {
+		return null;
+	}
+	const tokenHash = await hashSessionToken(rawToken);
+	const nowIso = new Date().toISOString();
+
+	if (db) {
+		await ensureSessionsTable(db);
+		const row = (await db
+			.prepare(
+				`SELECT member_id, expires_at, revoked_at FROM sessions WHERE id = ?`
+			)
+			.bind(tokenHash)
+			.first()) as SessionRow | null;
+
+		if (!row || row.revoked_at) return null;
+		if (row.expires_at <= nowIso) {
+			// Opportunistically delete expired session
+			await db.prepare(`DELETE FROM sessions WHERE id = ?`).bind(tokenHash).run().catch(() => {});
+			return null;
+		}
+		return { memberId: row.member_id };
+	}
+
+	const row = memorySessions.find((s) => s.id === tokenHash);
+	if (!row || row.revoked_at) return null;
+	if (row.expires_at <= nowIso) {
+		memorySessions = memorySessions.filter((s) => s.id !== tokenHash);
+		return null;
+	}
+	return { memberId: row.member_id };
+}
+
+/**
+ * Revokes a single session by raw cookie token (called on logout).
+ */
+export async function revokeServerSession(db: any, rawToken: string): Promise<void> {
+	if (!rawToken) return;
+	const tokenHash = await hashSessionToken(rawToken);
+	const revokedAt = new Date().toISOString();
+
+	if (db) {
+		await ensureSessionsTable(db);
+		await db
+			.prepare(`UPDATE sessions SET revoked_at = ? WHERE id = ?`)
+			.bind(revokedAt, tokenHash)
+			.run();
+	} else {
+		const row = memorySessions.find((s) => s.id === tokenHash);
+		if (row) row.revoked_at = revokedAt;
+	}
+}
+
+/**
+ * Revokes ALL active sessions for a member (called on password reset, role change, denial, or deletion).
+ */
+export async function revokeAllMemberSessions(db: any, memberId: string): Promise<void> {
+	if (!memberId) return;
+	const revokedAt = new Date().toISOString();
+
+	if (db) {
+		await ensureSessionsTable(db);
+		await db
+			.prepare(`UPDATE sessions SET revoked_at = ? WHERE member_id = ? AND revoked_at IS NULL`)
+			.bind(revokedAt, memberId)
+			.run();
+	} else {
+		for (const s of memorySessions) {
+			if (s.member_id === memberId && !s.revoked_at) {
+				s.revoked_at = revokedAt;
+			}
+		}
+	}
 }
 
 
